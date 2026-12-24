@@ -113,6 +113,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(task["status"], "queued")
         self.assertEqual(task["payload"]["source_node"], remote_identity["node_id"])
 
+    def test_signed_federation_idempotency_prevents_duplicate_tasks(self):
+        remote_store = Store(Path(self.tmp.name) / "remote-idempotent.sqlite3")
+        identity = remote_store.node_identity()
+        self.store.add_peer(
+            "https://remote-idempotent.example", "remote",
+            identity["node_id"], identity["public_key"],
+        )
+        client = NodeClient(
+            self.base, node_id=identity["node_id"],
+            signing_key=remote_store.private_key_bytes(),
+        )
+        first = client.submit_federated(
+            {"description": "deliver once"}, idempotency_key="stable-delivery-001"
+        )
+        duplicate = client.submit_federated(
+            {"description": "deliver once"}, idempotency_key="stable-delivery-001"
+        )
+        self.assertEqual(first["id"], duplicate["id"])
+        self.assertEqual(len(self.store.list_tasks()), 1)
+
     def test_signed_federation_rejects_replayed_nonce(self):
         remote_store = Store(Path(self.tmp.name) / "remote-replay.sqlite3")
         identity = remote_store.node_identity()
@@ -151,7 +171,7 @@ class ApiTests(unittest.TestCase):
             node_id=remote_identity["node_id"],
             signing_key=impostor.private_key_bytes(),
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(NodeError):
             forged.submit_federated({"description": "forged"})
 
     def test_peer_registration(self):
