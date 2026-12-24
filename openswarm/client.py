@@ -16,8 +16,13 @@ class NodeError(RuntimeError):
 
 class NodeClient:
     def __init__(
-        self, url: str, token: str | None = None, timeout: float = 5.0, *,
-        node_id: str | None = None, signing_key: bytes | None = None,
+        self,
+        url: str,
+        token: str | None = None,
+        timeout: float = 5.0,
+        *,
+        node_id: str | None = None,
+        signing_key: bytes | None = None,
     ):
         self.url = url.rstrip("/")
         self.token = token
@@ -28,15 +33,32 @@ class NodeClient:
             raise ValueError("node_id and signing_key must be supplied together")
 
     def request(
-        self, method: str, path: str, body: dict | None = None, *, signed: bool = False
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        *,
+        signed: bool = False,
     ):
         headers = {"Accept": "application/json"}
         data = None
         if body is not None:
-            data = json.dumps(body, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode("utf-8")
+            data = json.dumps(
+                body, separators=(",", ":"), ensure_ascii=False, sort_keys=True
+            ).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
+        if signed:
+            if self.node_id is None or self.signing_key is None:
+                raise NodeError("signed peer request requires a local node identity")
+            timestamp = str(int(time.time()))
+            nonce = secrets.token_hex(16)
+            message = request_signing_bytes(method, path, timestamp, nonce, data or b"")
+            headers["X-OpenSwarm-Node"] = self.node_id
+            headers["X-OpenSwarm-Timestamp"] = timestamp
+            headers["X-OpenSwarm-Nonce"] = nonce
+            headers["X-OpenSwarm-Signature"] = encode_key(sign(self.signing_key, message))
         request = Request(self.url + path, data=data, headers=headers, method=method)
         try:
             with urlopen(request, timeout=self.timeout) as response:
@@ -57,23 +79,35 @@ class NodeClient:
     def identity(self):
         return self.request("GET", "/v1/node")
 
-    def submit_federated(self, payload: dict, max_attempts: int = 3):\n        return self.request(\n            "POST", "/v1/federation/tasks",\n            {"payload": payload, "max_attempts": max_attempts}, signed=True,\n        )\n\n    def submit(self, payload: dict, max_attempts: int = 3):
-        return self.request("POST", "/v1/tasks", {
-            "payload": payload, "max_attempts": max_attempts,
-        })
+    def submit(self, payload: dict, max_attempts: int = 3):
+        return self.request(
+            "POST",
+            "/v1/tasks",
+            {"payload": payload, "max_attempts": max_attempts},
+        )
+
+    def submit_federated(self, payload: dict, max_attempts: int = 3):
+        return self.request(
+            "POST",
+            "/v1/federation/tasks",
+            {"payload": payload, "max_attempts": max_attempts},
+            signed=True,
+        )
 
     def tasks(self):
         return self.request("GET", "/v1/tasks")
 
     def claim(self, worker_id: str, lease_seconds: int = 60):
         return self.request(
-            "POST", "/v1/tasks/claim",
+            "POST",
+            "/v1/tasks/claim",
             {"worker_id": worker_id, "lease_seconds": lease_seconds},
         )
 
     def renew(self, task_id: str, worker_id: str, lease_seconds: int = 60):
         return self.request(
-            "POST", f"/v1/tasks/{task_id}/renew",
+            "POST",
+            f"/v1/tasks/{task_id}/renew",
             {"worker_id": worker_id, "lease_seconds": lease_seconds},
         )
 
@@ -89,7 +123,11 @@ class NodeClient:
         return self.request("GET", "/v1/peers")
 
     def add_peer(
-        self, url: str, name: str | None = None, *, node_id: str | None = None,
+        self,
+        url: str,
+        name: str | None = None,
+        *,
+        node_id: str | None = None,
         public_key: str | None = None,
     ):
         body = {"url": url, "name": name or url}
