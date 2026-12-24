@@ -181,6 +181,12 @@ class StoreTests(unittest.TestCase):
             row = db.execute("SELECT * FROM federation_outbox WHERE id=1").fetchone()
         self.assertEqual(row["status"], "dead")
         self.assertEqual(row["attempts"], 2)
+        self.assertTrue(self.store.requeue_outbox(1))
+        with self.store._connect() as db:
+            row = db.execute("SELECT * FROM federation_outbox WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "pending")
+        self.assertEqual(row["attempts"], 0)
+        self.assertFalse(self.store.requeue_outbox(999))
 
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
