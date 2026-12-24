@@ -15,7 +15,9 @@ OPEN-SWARM is a federated, operator-controlled task network. Each node owns its 
 - **Schema migration:** older SQLite databases receive the attempt and availability columns in place when opened.
 - **Worker execution:** a local, operator-supplied adapter receives a JSON payload. Payloads are never evaluated as Python or shell commands by the core.
 - **Peer identity pinning:** peer registration can store the remote node UUID, Ed25519 public key, and SHA-256 fingerprint. The CLI supports an expected fingerprint check; without it, registration is trust-on-first-use and must be verified out of band.
-- **Signed federation:** `/v1/federation/tasks` accepts requests only from explicitly pinned Ed25519 peers. Signatures bind method, path, timestamp, nonce, and raw-body digest. Five-minute timestamp tolerance and durable per-peer nonce storage prevent stale/replayed requests.\n- **Idempotent acceptance:** each federated task carries a caller-stable idempotency key unique per origin node. Duplicate submissions return the original task instead of enqueuing a second copy.\n- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
+- **Signed federation:** `/v1/federation/tasks` accepts requests only from explicitly pinned Ed25519 peers. Signatures bind method, path, timestamp, nonce, and raw-body digest. Five-minute timestamp tolerance and durable per-peer nonce storage prevent stale/replayed requests.
+- **Idempotent acceptance:** each federated task carries a caller-stable idempotency key unique per origin node. Duplicate submissions return the original task instead of enqueuing a second copy.
+- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
 - **Transport access control:** optional bearer-token authentication. Non-loopback server binds are refused unless `OPENSWARM_TOKEN` is set.
 
 ## Trust and security boundaries
