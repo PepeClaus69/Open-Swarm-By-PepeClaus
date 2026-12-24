@@ -17,7 +17,7 @@ OPEN-SWARM is a small, inspectable Python framework for running independent node
 
 ## What it is not (yet)
 
-This milestone is not a consensus network, distributed database, autonomous agent brain, automatic peer discovery, distributed scheduling, encrypted transport layer, or production-hardened public internet service. Node keypairs and peer key pinning exist. Federated task submissions require an Ed25519 signature from a pinned peer, with timestamp and nonce replay checks; ordinary node administration remains protected by the node's bearer token. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The peer registry is an operator-managed trust list. Both nodes must pin each other before signed task submission is accepted.
+This milestone is not a consensus network, distributed database, autonomous agent brain, automatic peer discovery, distributed scheduling, encrypted transport layer, or production-hardened public internet service. Node keypairs and peer key pinning exist. Federated task submissions and result callbacks require Ed25519 signatures from pinned peers, bound to the destination node, with timestamp and nonce replay checks; ordinary node administration and worker-control routes remain protected by each node's bearer token. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The peer registry is an operator-managed trust list. The receiver must pin the sender before accepting signed federation. Both sides must pin each other when result callbacks are required.
 
 ## Requirements
 
@@ -179,7 +179,10 @@ No network access or external services are needed for the test suite.
 - [x] Per-origin idempotency keys for duplicate-safe federated task acceptance
 - [x] Origin-correlated result callbacks through a durable signed outbox
 - [x] Exponential outbox retry, bounded dead-letter state, and local retry commands
+- [x] Three-node nested federation integration test
+- [x] Destination-bound peer signatures and strict idempotency parameter matching
 - [ ] Signed authentication for all peer-management and task-control routes; key rotation and revocation
+- [ ] Signed worker/agent identities and scoped capabilities
 - [ ] Durable sender-side task submission outbox and global scheduling
 - [ ] Protocol version negotiation and compatibility tests
 - [ ] Encrypted peer transport and deployment hardening
