@@ -50,7 +50,7 @@ python -m openswarm status --url http://127.0.0.1:8766\npython -m openswarm peer
 python -m openswarm submit "work for node b" --to-peer http://127.0.0.1:8766
 ```
 
-The receiving node owns the forwarded task. The current protocol does not yet automatically return a result to the originating node.
+The receiving node owns the forwarded task. Federation submissions are signed by the sending node's local Ed25519 key and accepted only if that key is pinned by the receiver. The current protocol does not yet automatically return a result to the originating node. The `submit --to-peer` command reads the sender identity from `--identity-dir` (default `./.openswarm`); this must be the same data directory used by the sender node.
 
 ## Backups and recovery
 
