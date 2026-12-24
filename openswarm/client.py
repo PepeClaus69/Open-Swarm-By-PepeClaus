@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import secrets
 import time
+import uuid
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -86,11 +87,19 @@ class NodeClient:
             {"payload": payload, "max_attempts": max_attempts},
         )
 
-    def submit_federated(self, payload: dict, max_attempts: int = 3):
+    def submit_federated(
+        self, payload: dict, max_attempts: int = 3, *,
+        idempotency_key: str | None = None,
+    ):
+        key = idempotency_key or str(uuid.uuid4())
         return self.request(
             "POST",
             "/v1/federation/tasks",
-            {"payload": payload, "max_attempts": max_attempts},
+            {
+                "payload": payload,
+                "max_attempts": max_attempts,
+                "idempotency_key": key,
+            },
             signed=True,
         )
 
