@@ -19,6 +19,11 @@ from .store import Store
 MAX_BODY = 256 * 1024
 
 
+class RequestTooLarge(ValueError):
+    """Raised before reading a request body above the configured limit."""
+
+
+
 def _reject_json_constant(value: str):
     raise ValueError(f"invalid JSON constant: {value}")
 
@@ -90,7 +95,7 @@ def make_handler(store: Store, token: str | None = None):
             except ValueError:
                 raise ValueError("invalid Content-Length")
             if length < 0 or length > MAX_BODY:
-                raise ValueError("request body exceeds 256 KiB limit")
+                raise RequestTooLarge("request body exceeds 256 KiB limit")
             raw = self.rfile.read(length)
             if not raw:
                 return {}
