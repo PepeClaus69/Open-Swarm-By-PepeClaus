@@ -94,7 +94,14 @@ def make_handler(store: Store, token: str | None = None):
                     return self._send(400, {"error": "payload must be a JSON object"})
                 if len(_json_bytes(payload)) > MAX_BODY:
                     return self._send(413, {"error": "payload too large"})
-                return self._send(201, store.create_task(payload))
+                max_attempts = data.get("max_attempts", 3)
+                if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 20:
+                    return self._send(400, {"error": "max_attempts must be between 1 and 20"})
+                try:
+                    task = store.create_task(payload, max_attempts=max_attempts)
+                except (TypeError, ValueError) as exc:
+                    return self._send(400, {"error": str(exc)})
+                return self._send(201, task)
             if self.path == "/v1/tasks/claim":
                 worker_id = data.get("worker_id")
                 lease = data.get("lease_seconds", 60)
