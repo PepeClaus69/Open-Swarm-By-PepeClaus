@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import json
+import secrets
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+from .identity import encode_key, request_signing_bytes, sign
 
 
 class NodeError(RuntimeError):
@@ -11,16 +15,25 @@ class NodeError(RuntimeError):
 
 
 class NodeClient:
-    def __init__(self, url: str, token: str | None = None, timeout: float = 5.0):
+    def __init__(
+        self, url: str, token: str | None = None, timeout: float = 5.0, *,
+        node_id: str | None = None, signing_key: bytes | None = None,
+    ):
         self.url = url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self.node_id = node_id
+        self.signing_key = signing_key
+        if (node_id is None) != (signing_key is None):
+            raise ValueError("node_id and signing_key must be supplied together")
 
-    def request(self, method: str, path: str, body: dict | None = None):
+    def request(
+        self, method: str, path: str, body: dict | None = None, *, signed: bool = False
+    ):
         headers = {"Accept": "application/json"}
         data = None
         if body is not None:
-            data = json.dumps(body).encode("utf-8")
+            data = json.dumps(body, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
@@ -44,7 +57,7 @@ class NodeClient:
     def identity(self):
         return self.request("GET", "/v1/node")
 
-    def submit(self, payload: dict, max_attempts: int = 3):
+    def submit_federated(self, payload: dict, max_attempts: int = 3):\n        return self.request(\n            "POST", "/v1/federation/tasks",\n            {"payload": payload, "max_attempts": max_attempts}, signed=True,\n        )\n\n    def submit(self, payload: dict, max_attempts: int = 3):
         return self.request("POST", "/v1/tasks", {
             "payload": payload, "max_attempts": max_attempts,
         })
