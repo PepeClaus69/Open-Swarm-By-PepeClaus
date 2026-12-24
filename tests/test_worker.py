@@ -34,6 +34,22 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(args[:2], ("task-123", "worker-a"))
         self.assertIn("RuntimeError: adapter failed", kwargs["error"])
 
+    def test_long_task_renews_its_lease(self):
+        import time
+        self.client.renew.return_value = {"id": "task-123"}
+        worker = Worker(
+            self.client,
+            "worker-a",
+            lambda payload: (time.sleep(1.8) or {"ok": True}),
+            lease_seconds=5,
+        )
+
+        self.assertTrue(worker.run_once())
+        self.client.renew.assert_called_once_with("task-123", "worker-a", 5)
+        self.client.finish.assert_called_once_with(
+            "task-123", "worker-a", result={"ok": True}
+        )
+
     def test_empty_queue_returns_false(self):
         self.client.claim.return_value = {"task": None}
         worker = Worker(self.client, "worker-a", lambda payload: payload)
