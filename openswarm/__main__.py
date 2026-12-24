@@ -146,7 +146,7 @@ def main(argv=None) -> int:
                 target = NodeClient(
                     peer_url,
                     node_id=source_node,
-                    signing_key=local_store.private_key_bytes(),
+                    signing_key=local_store.private_key_bytes(),\n                    audience_node_id=peer["node_id"],
                 )
                 task = target.submit_federated(
                     {"description": args.description},
