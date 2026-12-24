@@ -65,13 +65,14 @@ def main(argv=None) -> int:
     peer.add_argument("--name")
     peer.add_argument("--url", default="http://127.0.0.1:8765")
     peer.add_argument("--token")
+    peer.add_argument("--expected-fingerprint", help="expected SHA-256 fingerprint of the remote Ed25519 key")
 
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
             store = Store(Path(args.data_dir) / "openswarm.sqlite3")
             print(json.dumps({
-                "initialized": True, "node_id": store.node_id(), "database": str(store.path)
+                "initialized": True, **store.node_identity(), "database": str(store.path)
             }, indent=2))
             return 0
         if args.command == "serve":
@@ -109,7 +110,18 @@ def main(argv=None) -> int:
                 indent=2,
             ))
         elif args.command == "peer-add":
-            print(json.dumps(client.add_peer(args.peer_url, args.name), indent=2))
+            remote = NodeClient(args.peer_url, args.token or os.environ.get("OPENSWARM_TOKEN"))
+            remote_identity = remote.identity()
+            if args.expected_fingerprint and remote_identity["fingerprint"].lower() != args.expected_fingerprint.replace(":", "").lower():
+                raise NodeError("remote node fingerprint does not match --expected-fingerprint")
+            peer = client.add_peer(
+                args.peer_url, args.name, node_id=remote_identity["node_id"],
+                public_key=remote_identity["public_key"],
+            )
+            print(json.dumps({
+                "peer": peer["peer"],
+                "trust": "fingerprint-verified" if args.expected_fingerprint else "TOFU; verify fingerprint out of band",
+            }, indent=2))
         return 0
     except (NodeError, ValueError, json.JSONDecodeError) as exc:
         print(f"OPEN-SWARM: {exc}", file=sys.stderr)
