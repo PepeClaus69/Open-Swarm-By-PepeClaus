@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from openswarm.client import NodeClient
 from openswarm.server import make_handler
 from openswarm.store import Store
 
@@ -68,6 +69,32 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(result["peer"]["name"], "test-peer")
         _, peers = self.request("GET", "/v1/peers")
         self.assertEqual(len(peers["peers"]), 1)
+
+    def test_two_nodes_can_exchange_tasks(self):
+        peer_tmp = tempfile.TemporaryDirectory()
+        peer_store = Store(Path(peer_tmp.name) / "peer.sqlite3")
+        peer_server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), make_handler(peer_store, "test-secret")
+        )
+        peer_thread = threading.Thread(target=peer_server.serve_forever, daemon=True)
+        peer_thread.start()
+        try:
+            peer_url = f"http://127.0.0.1:{peer_server.server_port}"
+            local = NodeClient(self.base, "test-secret")
+            remote = NodeClient(peer_url, "test-secret")
+            local.add_peer(peer_url, "test-peer")
+            task = remote.submit({
+                "description": "cross-node task",
+                "source_node": local.identity()["node_id"],
+            })
+            self.assertEqual(remote.tasks()["tasks"][0]["id"], task["id"])
+            claimed = remote.claim("remote-worker")
+            self.assertEqual(claimed["task"]["id"], task["id"])
+        finally:
+            peer_server.shutdown()
+            peer_server.server_close()
+            peer_thread.join(timeout=2)
+            peer_tmp.cleanup()
 
     def test_invalid_payload_is_rejected(self):
         with self.assertRaises(HTTPError) as raised:
