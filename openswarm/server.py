@@ -63,7 +63,7 @@ def make_handler(store: Store, token: str | None = None):
                 return self._send(401, {"error": "unauthorized"})
             if parsed.path == "/v1/node":
                 return self._send(200, {
-                    "node_id": store.node_id(), "protocol": PROTOCOL_VERSION,
+                    **store.node_identity(), "protocol": PROTOCOL_VERSION,
                     "version": __version__,
                 })
             if parsed.path == "/v1/tasks":
@@ -139,8 +139,14 @@ def make_handler(store: Store, token: str | None = None):
                     return self._send(400, {"error": "peer url must start with http:// or https://"})
                 if not isinstance(name, str) or not name.strip():
                     return self._send(400, {"error": "peer name must be a non-empty string"})
-                store.add_peer(url, name[:128])
-                return self._send(201, {"peer": {"url": url.rstrip("/"), "name": name[:128]}})
+                node_id = data.get("node_id")
+                public_key = data.get("public_key")
+                try:
+                    store.add_peer(url, name[:128], node_id=node_id, public_key=public_key)
+                except ValueError as exc:
+                    return self._send(400, {"error": str(exc)})
+                peer = next((item for item in store.list_peers() if item["url"] == url.rstrip("/")), None)
+                return self._send(201, {"peer": peer})
             return self._send(404, {"error": "not found"})
 
     return Handler
