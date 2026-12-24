@@ -116,7 +116,7 @@ def make_handler(store: Store, token: str | None = None):
             return self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            is_federation = self.path == "/v1/federation/tasks"
+            is_federation = self.path in ("/v1/federation/tasks", "/v1/federation/results")
             if not is_federation and not self._authorized():
                 return self._send(401, {"error": "unauthorized"})
             try:
@@ -127,6 +127,26 @@ def make_handler(store: Store, token: str | None = None):
                 authenticated_node = self._authorized_peer()
                 if authenticated_node is None:
                     return self._send(401, {"error": "valid trusted-node signature required"})
+                if self.path == "/v1/federation/results":
+                    origin_task_id = data.get("origin_task_id")
+                    remote_task_id = data.get("remote_task_id")
+                    idempotency_key = data.get("idempotency_key")
+                    error = data.get("error")
+                    if not isinstance(origin_task_id, str) or not origin_task_id.strip():
+                        return self._send(400, {"error": "origin_task_id is required"})
+                    if not isinstance(remote_task_id, str) or not remote_task_id.strip():
+                        return self._send(400, {"error": "remote_task_id is required"})
+                    if idempotency_key != "result:" + origin_task_id:
+                        return self._send(400, {"error": "invalid result idempotency key"})
+                    if error is not None and not isinstance(error, str):
+                        return self._send(400, {"error": "error must be a string"})
+                    origin = store.complete_origin(
+                        origin_task_id, authenticated_node, remote_task_id,
+                        result=data.get("result"), error=error,
+                    )
+                    if origin is None:
+                        return self._send(409, {"error": "origin task is unknown or callback peer does not match"})
+                    return self._send(200, origin)
                 payload = data.get("payload")
                 if not isinstance(payload, dict):
                     return self._send(400, {"error": "payload must be a JSON object"})
@@ -138,11 +158,15 @@ def make_handler(store: Store, token: str | None = None):
                 idempotency_key = data.get("idempotency_key")
                 if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
                     return self._send(400, {"error": "idempotency_key must be a non-empty string (max 128)"})
+                origin_task_id = data.get("origin_task_id")
+                if not isinstance(origin_task_id, str) or not origin_task_id.strip() or len(origin_task_id) > 64:
+                    return self._send(400, {"error": "origin_task_id must be a non-empty string (max 64)"})
                 payload["source_node"] = authenticated_node
                 try:
                     task = store.create_task(
                         payload, max_attempts=max_attempts,
                         origin_node=authenticated_node, idempotency_key=idempotency_key,
+                        origin_task_id=origin_task_id,
                     )
                 except (TypeError, ValueError) as exc:
                     return self._send(400, {"error": str(exc)})
