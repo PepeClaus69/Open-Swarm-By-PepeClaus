@@ -19,6 +19,31 @@ class StoreTests(unittest.TestCase):
     def test_node_identity_is_stable(self):
         self.assertEqual(self.store.node_id(), self.store.node_id())
 
+    def test_task_identity_and_result_outbox_survive_store_reopen(self):
+        identity_before = self.store.node_identity()
+        task = self.store.create_task(
+            {"operation": "durability-check"},
+            origin_node="origin-node",
+            idempotency_key="durability-key",
+            origin_task_id="origin-durable-001",
+        )
+        claimed = self.store.claim_task("durability-worker")
+        self.assertEqual(claimed["id"], task["id"])
+        completed = self.store.finish_task(
+            task["id"], "durability-worker", result={"persisted": True}
+        )
+        self.assertEqual(completed["status"], "completed")
+
+        reopened = Store(self.store.path)
+        self.assertEqual(reopened.node_identity(), identity_before)
+        persisted = reopened.get_task(task["id"])
+        self.assertEqual(persisted["status"], "completed")
+        self.assertEqual(persisted["result"], {"persisted": True})
+        outbox = reopened.list_outbox()
+        self.assertEqual(len(outbox), 1)
+        self.assertEqual(outbox[0]["payload"]["origin_task_id"], "origin-durable-001")
+        self.assertEqual(outbox[0]["status"], "pending")
+
     def test_task_lifecycle_and_worker_ownership(self):
         task = self.store.create_task({"description": "hello"})
         claimed = self.store.claim_task("worker-a", 30)
