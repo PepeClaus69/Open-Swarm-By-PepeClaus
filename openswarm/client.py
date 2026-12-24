@@ -24,12 +24,14 @@ class NodeClient:
         *,
         node_id: str | None = None,
         signing_key: bytes | None = None,
+        audience_node_id: str | None = None,
     ):
         self.url = url.rstrip("/")
         self.token = token
         self.timeout = timeout
         self.node_id = node_id
         self.signing_key = signing_key
+        self.audience_node_id = audience_node_id
         if (node_id is None) != (signing_key is None):
             raise ValueError("node_id and signing_key must be supplied together")
 
@@ -51,12 +53,15 @@ class NodeClient:
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         if signed:
-            if self.node_id is None or self.signing_key is None:
-                raise NodeError("signed peer request requires a local node identity")
+            if self.node_id is None or self.signing_key is None or self.audience_node_id is None:
+                raise NodeError("signed peer request requires local identity and target node ID")
             timestamp = str(int(time.time()))
             nonce = secrets.token_hex(16)
-            message = request_signing_bytes(method, path, timestamp, nonce, data or b"")
+            message = request_signing_bytes(
+                method, path, self.audience_node_id, timestamp, nonce, data or b""
+            )
             headers["X-OpenSwarm-Node"] = self.node_id
+            headers["X-OpenSwarm-Audience"] = self.audience_node_id
             headers["X-OpenSwarm-Timestamp"] = timestamp
             headers["X-OpenSwarm-Nonce"] = nonce
             headers["X-OpenSwarm-Signature"] = encode_key(sign(self.signing_key, message))
