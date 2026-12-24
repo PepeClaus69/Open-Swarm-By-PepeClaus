@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 import uuid
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+
+from .identity import decode_key, encode_key, fingerprint, generate_private_key, public_key_from_private
 
 
 class Store:
@@ -47,7 +50,10 @@ class Store:
                 CREATE TABLE IF NOT EXISTS peers (
                     url TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
-                    added_at REAL NOT NULL
+                    added_at REAL NOT NULL,
+                    node_id TEXT,
+                    public_key TEXT,
+                    fingerprint TEXT
                 );
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
@@ -57,18 +63,47 @@ class Store:
                 db.execute("ALTER TABLE tasks ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3")
             if "available_at" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN available_at REAL NOT NULL DEFAULT 0")
+            peer_columns = {row["name"] for row in db.execute("PRAGMA table_info(peers)")}
+            for column in ("node_id", "public_key", "fingerprint"):
+                if column not in peer_columns:
+                    db.execute(f"ALTER TABLE peers ADD COLUMN {column} TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_peers_node_id ON peers(node_id) WHERE node_id IS NOT NULL")
             row = db.execute("SELECT value FROM metadata WHERE key='node_id'").fetchone()
             if row is None:
                 db.execute(
                     "INSERT INTO metadata(key,value) VALUES('node_id',?)",
                     (str(uuid.uuid4()),),
                 )
+            key_row = db.execute("SELECT value FROM metadata WHERE key='ed25519_private_key'").fetchone()
+            if key_row is None:
+                db.execute(
+                    "INSERT INTO metadata(key,value) VALUES('ed25519_private_key',?)",
+                    (encode_key(generate_private_key()),),
+                )
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
 
     def node_id(self) -> str:
         with closing(self._connect()) as db:
             return db.execute(
                 "SELECT value FROM metadata WHERE key='node_id'"
             ).fetchone()["value"]
+
+    def node_identity(self) -> dict[str, str]:
+        with closing(self._connect()) as db:
+            values = dict(db.execute(
+                "SELECT key,value FROM metadata WHERE key IN ('node_id','ed25519_private_key')"
+            ).fetchall())
+        private_key = decode_key(values["ed25519_private_key"])
+        public = public_key_from_private(private_key)
+        return {
+            "node_id": values["node_id"],
+            "public_key": encode_key(public),
+            "fingerprint": fingerprint(public),
+            "key_type": "Ed25519",
+        }
 
     @staticmethod
     def _task(row: sqlite3.Row) -> dict[str, Any]:
@@ -181,15 +216,28 @@ class Store:
             db.commit()
         return self._task(updated)
 
-    def add_peer(self, url: str, name: str) -> None:
+    def add_peer(
+        self, url: str, name: str, node_id: str | None = None, public_key: str | None = None
+    ) -> None:
+        if (node_id is None) != (public_key is None):
+            raise ValueError("node_id and public_key must be supplied together")
+        peer_fingerprint = None
+        if public_key is not None:
+            raw_public = decode_key(public_key)
+            peer_fingerprint = fingerprint(raw_public)
+            if not isinstance(node_id, str) or not node_id.strip() or len(node_id) > 128:
+                raise ValueError("node_id must be a non-empty string (max 128)")
         with closing(self._connect()) as db:
             db.execute(
-                "INSERT INTO peers(url,name,added_at) VALUES(?,?,?) "
-                "ON CONFLICT(url) DO UPDATE SET name=excluded.name",
-                (url.rstrip("/"), name, time.time()),
+                "INSERT INTO peers(url,name,added_at,node_id,public_key,fingerprint) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(url) DO UPDATE SET name=excluded.name,node_id=excluded.node_id,"
+                "public_key=excluded.public_key,fingerprint=excluded.fingerprint",
+                (url.rstrip("/"), name, time.time(), node_id, public_key, peer_fingerprint),
             )
 
     def list_peers(self) -> list[dict[str, Any]]:
         with closing(self._connect()) as db:
-            rows = db.execute("SELECT url,name,added_at FROM peers ORDER BY added_at").fetchall()
+            rows = db.execute(
+                "SELECT url,name,added_at,node_id,public_key,fingerprint FROM peers ORDER BY added_at"
+            ).fetchall()
         return [dict(row) for row in rows]
