@@ -52,7 +52,9 @@ class Store:
                     claimed_by TEXT,
                     lease_until REAL,
                     result TEXT,
-                    error TEXT
+                    error TEXT,
+                    origin_node TEXT,
+                    idempotency_key TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_tasks_status_created
                     ON tasks(status, created_at);
@@ -78,6 +80,11 @@ class Store:
                 db.execute("ALTER TABLE tasks ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3")
             if "available_at" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN available_at REAL NOT NULL DEFAULT 0")
+            task_columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
+            for column in ("origin_node", "idempotency_key"):
+                if column not in task_columns:
+                    db.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_origin_idempotency ON tasks(origin_node,idempotency_key) WHERE idempotency_key IS NOT NULL")
             peer_columns = {row["name"] for row in db.execute("PRAGMA table_info(peers)")}
             for column in ("node_id", "public_key", "fingerprint"):
                 if column not in peer_columns:
@@ -158,19 +165,53 @@ class Store:
             item["result"] = json.loads(item["result"])
         return item
 
-    def create_task(self, payload: dict[str, Any], max_attempts: int = 3) -> dict[str, Any]:
+    def create_task(
+        self,
+        payload: dict[str, Any],
+        max_attempts: int = 3,
+        *,
+        origin_node: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("payload must be a dictionary")
         if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 20:
             raise ValueError("max_attempts must be between 1 and 20")
+        if idempotency_key is not None and (
+            not isinstance(idempotency_key, str) or not idempotency_key.strip()
+            or len(idempotency_key) > 128
+        ):
+            raise ValueError("idempotency_key must be a non-empty string (max 128)")
+        if origin_node is not None and (
+            not isinstance(origin_node, str) or not origin_node.strip()
+            or len(origin_node) > 128
+        ):
+            raise ValueError("origin_node must be a non-empty string (max 128)")
+        if idempotency_key is not None and origin_node is None:
+            raise ValueError("origin_node is required when idempotency_key is supplied")
         now, task_id = time.time(), str(uuid.uuid4())
         with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if idempotency_key is not None:
+                existing = db.execute(
+                    "SELECT * FROM tasks WHERE origin_node=? AND idempotency_key=?",
+                    (origin_node, idempotency_key),
+                ).fetchone()
+                if existing is not None:
+                    db.commit()
+                    return self._task(existing)
             db.execute(
-                """INSERT INTO tasks(id,payload,status,created_at,updated_at,max_attempts,available_at)
-                   VALUES(?,?,'queued',?,?,?,?)""",
-                (task_id, json.dumps(payload, allow_nan=False), now, now, max_attempts, now),
+                """INSERT INTO tasks(
+                    id,payload,status,created_at,updated_at,max_attempts,available_at,
+                    origin_node,idempotency_key
+                ) VALUES(?,?,'queued',?,?,?,?,?,?)""",
+                (
+                    task_id, json.dumps(payload, allow_nan=False), now, now,
+                    max_attempts, now, origin_node, idempotency_key,
+                ),
             )
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            db.commit()
         return self._task(row)
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
