@@ -30,7 +30,8 @@ class OutboxDispatcher:
                         self.store.private_key_bytes(),
                     )
                 client = NodeClient(
-                    item["peer_url"], node_id=identity[0], signing_key=identity[1],\n                    audience_node_id=item["destination_node"]
+                    item["peer_url"], node_id=identity[0], signing_key=identity[1],
+                    audience_node_id=item["destination_node"]
                 )
                 client.submit_result(item["payload"])
             except Exception as exc:
