@@ -53,7 +53,7 @@ python -m openswarm peer-add http://127.0.0.1:8765 --name node-a --expected-fing
 python -m openswarm submit "work for node b" --to-peer http://127.0.0.1:8766 --identity-dir ./.node-a
 ```
 
-The receiving node owns the forwarded task. Federation submissions are signed by the sending node's local Ed25519 key and accepted only if that key is pinned by the receiver. Each request includes an idempotency key; reuse the same `--idempotency-key` value when retrying a submission whose response was lost. The current protocol does not yet automatically return a result to the originating node. The `submit --to-peer` command reads the sender identity from `--identity-dir` (default `./.openswarm`); this must be the same data directory used by the sender node.
+The receiving node owns the forwarded task. Federation submissions are signed by the sending node's local Ed25519 key and accepted only if that key is pinned by the receiver. Each request includes an idempotency key; reuse the same `--idempotency-key` value when retrying a submission whose response was lost. The receiving node persists a result callback in its SQLite outbox when the task completes. A background dispatcher signs and retries the callback until the origin accepts it or the event reaches its 20-attempt dead-letter limit. On the originating node, use `python -m openswarm origins --data-dir ./.node-a` and `python -m openswarm origin-status ORIGIN_TASK_ID --data-dir ./.node-a` to inspect progress. On the receiving node, use `python -m openswarm outbox --data-dir ./.node-b`; retry a dead callback with `python -m openswarm outbox-retry OUTBOX_ID --data-dir ./.node-b`. The `submit --to-peer` command reads the sender identity from `--identity-dir` (default `./.openswarm`); this must be the same data directory used by the sender node.
 
 ## Backups and recovery
 
@@ -66,7 +66,7 @@ The receiving node owns the forwarded task. Federation submissions are signed by
 - A task defaults to three total claims. API clients may set `max_attempts` from 1 to 20 when submitting work.
 - If a worker lease expires, a different worker may reclaim the task while attempts remain. Once the limit is exhausted, the task is marked `failed` with a lease-exhaustion error.
 - A worker cannot renew or finish after its lease expires. Workers should stop work promptly when renewal fails; external side effects should still use idempotency keys because a lease can expire while an adapter is running.
-- Explicit adapter-reported errors are terminal in this version. Delayed retry scheduling and a separate dead-letter queue are not implemented.
+- Explicit adapter-reported task errors are terminal in this version. The result-callback outbox has its own retry and dead-letter lifecycle.
 
 ## Monitoring
 
