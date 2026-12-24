@@ -269,6 +269,37 @@ class Store:
             ).fetchall()
         return [self._task(row) for row in rows]
 
+    @staticmethod
+    def _enqueue_result_outbox(
+        db: sqlite3.Connection,
+        task: sqlite3.Row,
+        status: str,
+        result: Any,
+        error: str | None,
+        now: float,
+    ) -> None:
+        if not task["origin_node"] or not task["origin_task_id"]:
+            return
+        event_key = "result:" + task["origin_task_id"]
+        event_payload = {
+            "origin_task_id": task["origin_task_id"],
+            "remote_task_id": task["id"],
+            "idempotency_key": event_key,
+            "status": status,
+            "result": result,
+            "error": error,
+        }
+        db.execute(
+            """INSERT OR IGNORE INTO federation_outbox(
+                destination_node,origin_task_id,remote_task_id,idempotency_key,
+                payload,attempts,next_attempt_at,status,created_at
+            ) VALUES(?,?,?,?,?,0,?,'pending',?)""",
+            (
+                task["origin_node"], task["origin_task_id"], task["id"],
+                event_key, json.dumps(event_payload, allow_nan=False), now, now,
+            ),
+        )
+
     def claim_task(self, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
         if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 128:
             raise ValueError("worker_id must be a non-empty string (max 128)")
@@ -277,12 +308,22 @@ class Store:
         now = time.time()
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute(
-                """UPDATE tasks SET status='failed', error='lease expired; maximum attempts exhausted',
-                   lease_until=NULL, updated_at=?
+            exhausted = db.execute(
+                """SELECT * FROM tasks
                    WHERE status='running' AND lease_until < ? AND attempts >= max_attempts""",
-                (now, now),
-            )
+                (now,),
+            ).fetchall()
+            for expired in exhausted:
+                db.execute(
+                    """UPDATE tasks SET status='failed',
+                       error='lease expired; maximum attempts exhausted',
+                       lease_until=NULL, updated_at=? WHERE id=?""",
+                    (now, expired["id"]),
+                )
+                self._enqueue_result_outbox(
+                    db, expired, "failed", None,
+                    "lease expired; maximum attempts exhausted", now,
+                )
             row = db.execute(
                 """SELECT * FROM tasks
                    WHERE (status='queued' AND available_at <= ?)
@@ -345,26 +386,7 @@ class Store:
                 (status, result_json, error, now, task_id),
             )
             updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-            if row["origin_node"] and row["origin_task_id"]:
-                event_key = "result:" + row["origin_task_id"]
-                event_payload = {
-                    "origin_task_id": row["origin_task_id"],
-                    "remote_task_id": task_id,
-                    "idempotency_key": event_key,
-                    "status": status,
-                    "result": result,
-                    "error": error,
-                }
-                db.execute(
-                    """INSERT OR IGNORE INTO federation_outbox(
-                        destination_node,origin_task_id,remote_task_id,idempotency_key,
-                        payload,attempts,next_attempt_at,status,created_at
-                    ) VALUES(?,?,?,?,?,0,?,'pending',?)""",
-                    (
-                        row["origin_node"], row["origin_task_id"], task_id,
-                        event_key, json.dumps(event_payload, allow_nan=False), now, now,
-                    ),
-                )
+            self._enqueue_result_outbox(db, row, status, result, error, now)
             db.commit()
         return self._task(updated)
 
