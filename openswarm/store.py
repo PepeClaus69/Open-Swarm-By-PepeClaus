@@ -234,10 +234,10 @@ class Store:
                 ).fetchone()
                 if existing is not None:
                     existing_payload = json.loads(existing["payload"])
-                    if existing_payload != payload or existing["max_attempts"] != max_attempts:
+                    if (existing_payload != payload or existing["max_attempts"] != max_attempts\n                            or existing["origin_task_id"] != origin_task_id):
                         db.rollback()
                         raise ValueError(
-                            "idempotency_key was already used with a different payload or max_attempts"
+                            "idempotency_key was already used with different task parameters"
                         )
                     db.commit()
                     return self._task(existing)
