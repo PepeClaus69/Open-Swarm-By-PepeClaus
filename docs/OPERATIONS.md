@@ -46,7 +46,10 @@ python -m openswarm serve --data-dir ./.node-b --host 127.0.0.1 --port 8766
 Retrieve the second node's identity fingerprint and compare it through a separate trusted channel with the operator who controls node B. Then pin that identity on node A and submit a task:
 
 ```bash
-python -m openswarm status --url http://127.0.0.1:8766\npython -m openswarm peer-add http://127.0.0.1:8766 --name node-b --expected-fingerprint SHA256_FINGERPRINT
+python -m openswarm status --url http://127.0.0.1:8765
+python -m openswarm status --url http://127.0.0.1:8766
+python -m openswarm peer-add http://127.0.0.1:8766 --name node-b --expected-fingerprint NODE_B_FINGERPRINT --url http://127.0.0.1:8765
+python -m openswarm peer-add http://127.0.0.1:8765 --name node-a --expected-fingerprint NODE_A_FINGERPRINT --url http://127.0.0.1:8766
 python -m openswarm submit "work for node b" --to-peer http://127.0.0.1:8766
 ```
 
@@ -56,7 +59,9 @@ The receiving node owns the forwarded task. Federation submissions are signed by
 
 - Stop the node before making a raw filesystem copy of its data directory, or use SQLite's online backup API.
 - Preserve the database file and its WAL state as a consistent unit.
-- Keep tokens out of source control, logs, issue reports, and task payloads.\n- Treat the node's SQLite database as a private-key secret: it contains the Ed25519 private key in raw, unencrypted form. Restrict data-directory access and protect backups.\n- Verify peer fingerprints out of band before trusting a remote node. Key rotation and signed API request enforcement are not implemented yet.
+- Keep tokens out of source control, logs, issue reports, and task payloads.
+- Treat the node's SQLite database as a private-key secret: it contains the Ed25519 private key in raw, unencrypted form. Restrict data-directory access and protect backups.
+- Verify peer fingerprints out of band before trusting a remote node. Key rotation and signed authentication for the remaining administrative and worker-control routes are not implemented yet.
 - After restoring a node, verify `status`, `tasks`, and `peers` before reconnecting it.
 - A task defaults to three total claims. API clients may set `max_attempts` from 1 to 20 when submitting work.
 - If a worker lease expires, a different worker may reclaim the task while attempts remain. Once the limit is exhausted, the task is marked `failed` with a lease-exhaustion error.
