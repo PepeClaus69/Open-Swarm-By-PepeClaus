@@ -1,0 +1,57 @@
+"""HTTP client helpers for communicating with OPEN-SWARM nodes."""
+from __future__ import annotations
+
+import json
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+class NodeError(RuntimeError):
+    pass
+
+
+class NodeClient:
+    def __init__(self, url: str, token: str | None = None, timeout: float = 5.0):
+        self.url = url.rstrip("/")
+        self.token = token
+        self.timeout = timeout
+
+    def request(self, method: str, path: str, body: dict | None = None):
+        headers = {"Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
+        request = Request(self.url + path, data=data, headers=headers, method=method)
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                raw = response.read()
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise NodeError(f"node returned HTTP {exc.code}: {detail}") from exc
+        except (URLError, TimeoutError) as exc:
+            raise NodeError(f"could not reach node {self.url}: {exc}") from exc
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise NodeError("node returned an invalid JSON response") from exc
+
+    def health(self):
+        return self.request("GET", "/health")
+
+    def identity(self):
+        return self.request("GET", "/v1/node")
+
+    def submit(self, payload: dict):
+        return self.request("POST", "/v1/tasks", {"payload": payload})
+
+    def tasks(self):
+        return self.request("GET", "/v1/tasks")
+
+    def peers(self):
+        return self.request("GET", "/v1/peers")
+
+    def add_peer(self, url: str, name: str | None = None):
+        return self.request("POST", "/v1/peers", {"url": url, "name": name or url})
