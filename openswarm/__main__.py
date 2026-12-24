@@ -52,6 +52,13 @@ def main(argv=None) -> int:
     origins = sub.add_parser("origins", help="list federated task deliveries on the originating node")
     origins.add_argument("--data-dir", default="./.openswarm")
 
+    outbox = sub.add_parser("outbox", help="inspect pending, delivered, and dead-letter callbacks")
+    outbox.add_argument("--data-dir", default="./.openswarm")
+
+    outbox_retry = sub.add_parser("outbox-retry", help="requeue a dead-letter callback")
+    outbox_retry.add_argument("outbox_id", type=int)
+    outbox_retry.add_argument("--data-dir", default="./.openswarm")
+
     origin_status = sub.add_parser("origin-status", help="inspect a federated task result on the originating node")
     origin_status.add_argument("origin_task_id")
     origin_status.add_argument("--data-dir", default="./.openswarm")
@@ -94,6 +101,16 @@ def main(argv=None) -> int:
         if args.command == "origins":
             store = Store(Path(args.data_dir) / "openswarm.sqlite3")
             print(json.dumps({"origins": store.list_origins()}, indent=2))
+            return 0
+        if args.command == "outbox":
+            store = Store(Path(args.data_dir) / "openswarm.sqlite3")
+            print(json.dumps({"outbox": store.list_outbox()}, indent=2))
+            return 0
+        if args.command == "outbox-retry":
+            store = Store(Path(args.data_dir) / "openswarm.sqlite3")
+            if not store.requeue_outbox(args.outbox_id):
+                raise NodeError("outbox event not found or not in dead-letter state")
+            print(json.dumps({"requeued": args.outbox_id}, indent=2))
             return 0
         if args.command == "origin-status":
             store = Store(Path(args.data_dir) / "openswarm.sqlite3")
