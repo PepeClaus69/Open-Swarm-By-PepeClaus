@@ -11,7 +11,7 @@ OPEN-SWARM is a small, inspectable Python framework for running independent node
 - A node you can run on your own machine or server.
 - A local SQLite task queue with durable state.
 - An HTTP API for health, node identity, tasks, and trusted peers.
-- Explicit peer registration and outbound task forwarding.
+- Explicit peer registration, Ed25519-signed federation, replay protection, and per-origin idempotent task delivery.
 - A CLI for starting nodes and managing work.
 - An open core with no paid service, hosted account, API key, or PepeClaus token requirement.
 
@@ -110,10 +110,10 @@ python -m openswarm peer-add http://127.0.0.1:8765 --url http://127.0.0.1:8766 -
 python -m openswarm peers --url http://127.0.0.1:8765
 ```
 
-Forward a task to the trusted peer:
+Forward a task to the trusted peer. Supply a stable idempotency key if you may need to retry the same submission:
 
 ```bash
-python -m openswarm submit "Run the second-node demo" --to-peer http://127.0.0.1:8766 --url http://127.0.0.1:8765
+python -m openswarm submit "Run the second-node demo" --to-peer http://127.0.0.1:8766 --url http://127.0.0.1:8765 --identity-dir ./.openswarm --idempotency-key demo-001
 ```
 
 ## Security
@@ -175,6 +175,7 @@ No network access or external services are needed for the test suite.
 - [x] Standard-library test suite and CI
 - [x] Worker runtime and pluggable execution adapters
 - [x] Ed25519-signed federated task submission with timestamp and nonce replay protection
+- [x] Per-origin idempotency keys for duplicate-safe federated task acceptance
 - [ ] Signed authentication for all peer-management and task-control routes; key rotation and revocation
 - [ ] Delayed exponential retry scheduling and operator-managed dead-letter inspection
 - [ ] Protocol version negotiation and compatibility tests
