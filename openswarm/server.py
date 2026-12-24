@@ -20,7 +20,7 @@ MAX_BODY = 256 * 1024
 
 
 def _json_bytes(value: object) -> bytes:
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def make_handler(store: Store, token: str | None = None):
@@ -84,7 +84,7 @@ def make_handler(store: Store, token: str | None = None):
             if not raw:
                 return {}
             self._raw_body = raw
-            value = json.loads(raw.decode("utf-8"))
+            value = json.loads(raw.decode("utf-8"), parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"invalid JSON constant: {value}")))
             if not isinstance(value, dict):
                 raise ValueError("JSON body must be an object")
             return value
@@ -213,9 +213,12 @@ def make_handler(store: Store, token: str | None = None):
                     return self._send(400, {"error": "worker_id is required"})
                 if error is not None and not isinstance(error, str):
                     return self._send(400, {"error": "error must be a string"})
-                task = store.finish_task(
-                    match.group(1), worker_id, result=data.get("result"), error=error
-                )
+                try:
+                    task = store.finish_task(
+                        match.group(1), worker_id, result=data.get("result"), error=error
+                    )
+                except (TypeError, ValueError) as exc:
+                    return self._send(400, {"error": str(exc)})
                 return self._send(200, task) if task else self._send(409, {"error": "task is not running for this worker"})
             if self.path == "/v1/peers":
                 url = data.get("url")
