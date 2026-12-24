@@ -13,7 +13,7 @@ OPEN-SWARM is a small, inspectable Python framework for running independent node
 - An HTTP API for health, node identity, tasks, and trusted peers.
 - Explicit peer registration and outbound task forwarding.
 - A CLI for starting nodes and managing work.
-- A standard-library-only core: no runtime dependencies, API keys, or token ownership required.
+- An open core with no paid service, hosted account, API key, or PepeClaus token requirement.
 
 ## What it is not (yet)
 
@@ -22,7 +22,7 @@ This milestone is not a consensus network, distributed database, autonomous agen
 ## Requirements
 
 - Python 3.10+
-- No third-party runtime dependencies
+- `cryptography` for Ed25519 node identity; installed by `pip install .`
 
 ## Quick start
 
