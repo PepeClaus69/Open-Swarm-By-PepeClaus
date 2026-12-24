@@ -61,6 +61,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(finished["status"], "completed")
 
+    def test_lease_renewal_requires_owner_and_live_lease(self):
+        _, task = self.request("POST", "/v1/tasks", {"payload": {"description": "long task"}})
+        _, claimed = self.request("POST", "/v1/tasks/claim", {"worker_id": "worker-a", "lease_seconds": 5})
+        task_id = claimed["task"]["id"]
+        with self.assertRaises(HTTPError) as wrong_owner:
+            self.request("POST", f"/v1/tasks/{task_id}/renew", {"worker_id": "worker-b", "lease_seconds": 30})
+        self.assertEqual(wrong_owner.exception.code, 409)
+        status, renewed = self.request(
+            "POST", f"/v1/tasks/{task_id}/renew",
+            {"worker_id": "worker-a", "lease_seconds": 30},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(renewed["id"], task_id)
+        self.assertGreaterEqual(renewed["lease_until"], claimed["task"]["lease_until"])
+
     def test_peer_registration(self):
         status, result = self.request(
             "POST", "/v1/peers", {"url": "http://127.0.0.1:8766", "name": "test-peer"}
