@@ -145,14 +145,21 @@ def make_handler(store: Store, token: str | None = None):
                     remote_task_id = data.get("remote_task_id")
                     idempotency_key = data.get("idempotency_key")
                     error = data.get("error")
-                    if not isinstance(origin_task_id, str) or not origin_task_id.strip():
-                        return self._send(400, {"error": "origin_task_id is required"})
-                    if not isinstance(remote_task_id, str) or not remote_task_id.strip():
-                        return self._send(400, {"error": "remote_task_id is required"})
+                    if not isinstance(origin_task_id, str) or not origin_task_id.strip() or len(origin_task_id) > 64:
+                        return self._send(400, {"error": "origin_task_id must be a non-empty string (max 64)"})
+                    if not isinstance(remote_task_id, str) or not remote_task_id.strip() or len(remote_task_id) > 128:
+                        return self._send(400, {"error": "remote_task_id must be a non-empty string (max 128)"})
                     if idempotency_key != "result:" + origin_task_id:
                         return self._send(400, {"error": "invalid result idempotency key"})
+                    status = data.get("status")
+                    if status not in ("completed", "failed"):
+                        return self._send(400, {"error": "status must be completed or failed"})
                     if error is not None and not isinstance(error, str):
                         return self._send(400, {"error": "error must be a string"})
+                    if (status == "failed") != (error is not None):
+                        return self._send(400, {"error": "failed results require an error; completed results must not include one"})
+                    if status == "failed" and data.get("result") is not None:
+                        return self._send(400, {"error": "failed results cannot include a result payload"})
                     origin = store.complete_origin(
                         origin_task_id, authenticated_node, remote_task_id,
                         result=data.get("result"), error=error,
