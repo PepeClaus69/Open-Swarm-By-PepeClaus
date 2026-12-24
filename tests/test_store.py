@@ -1,5 +1,6 @@
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -150,6 +151,36 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(first["id"], duplicate["id"])
         self.assertEqual(duplicate["payload"], {"value": "original"})
         self.assertNotEqual(first["id"], other_origin["id"])
+
+    def test_origin_creation_is_idempotent_and_peer_scoped(self):
+        first = self.store.create_origin("origin-1", "peer-a", "key-1")
+        retry = self.store.create_origin("origin-2", "peer-a", "key-1")
+        self.assertEqual(first["origin_task_id"], retry["origin_task_id"])
+        with self.assertRaises(ValueError):
+            self.store.create_origin("origin-3", "peer-b", "key-1")
+        self.assertEqual(len(self.store.list_origins()), 1)
+
+    def test_outbox_retries_with_backoff_then_dead_letters(self):
+        now = time.time()
+        with self.store._connect() as db:
+            db.execute(
+                """INSERT INTO federation_outbox(
+                    destination_node,origin_task_id,remote_task_id,idempotency_key,
+                    payload,attempts,next_attempt_at,status,created_at
+                ) VALUES(?,?,?,?,?,0,?,'pending',?)""",
+                ("peer-a", "origin-1", "remote-1", "result:origin-1", "{}", now, now),
+            )
+        self.store.mark_outbox_retry(1, "network down", max_attempts=2)
+        with self.store._connect() as db:
+            row = db.execute("SELECT * FROM federation_outbox WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "pending")
+        self.assertEqual(row["attempts"], 1)
+        self.assertGreater(row["next_attempt_at"], now)
+        self.store.mark_outbox_retry(1, "still down", max_attempts=2)
+        with self.store._connect() as db:
+            row = db.execute("SELECT * FROM federation_outbox WHERE id=1").fetchone()
+        self.assertEqual(row["status"], "dead")
+        self.assertEqual(row["attempts"], 2)
 
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
