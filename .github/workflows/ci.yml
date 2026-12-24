@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -78,3 +79,10 @@ jobs:
           python -m pip install dist/*.whl
           python -m pip check
           openswarm --help
+      - name: Preserve release distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: openswarm-0.1.0-distributions
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
