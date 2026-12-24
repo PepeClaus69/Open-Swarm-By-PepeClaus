@@ -4,7 +4,7 @@
 
 OPEN-SWARM is a Python framework for durable local task queues, worker execution through explicit adapters, and authenticated task federation between nodes. Each operator owns their node, data, identity, workers, and peer trust decisions. The coordination layer does not require a hosted control plane, paid model provider, account subscription, API-token economy, or PepeClaus token.
 
-> **Release status:** 0.1.0 first-release candidate. This is an early federated task-coordination system—not a production-scale autonomous swarm, consensus network, or security-audited platform.
+> **Release status:** v0.1.0 is published as the initial release. This is an early federated task-coordination system—not a production-scale autonomous swarm, consensus network, or security-audited platform.
 
 ## Project goals
 
