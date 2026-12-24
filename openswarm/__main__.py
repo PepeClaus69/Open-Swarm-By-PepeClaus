@@ -104,7 +104,10 @@ def main(argv=None) -> int:
                     node_id=source_node,
                     signing_key=local_store.private_key_bytes(),
                 )
-                task = target.submit_federated(\n                    {"description": args.description},\n                    idempotency_key=args.idempotency_key,\n                )
+                task = target.submit_federated(
+                    {"description": args.description},
+                    idempotency_key=args.idempotency_key,
+                )
             else:
                 task = client.submit({
                     "description": args.description, "source_node": source_node,
