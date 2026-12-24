@@ -88,7 +88,7 @@ class Store:
             db.execute(
                 """INSERT INTO tasks(id,payload,status,created_at,updated_at,max_attempts,available_at)
                    VALUES(?,?,'queued',?,?,?,?)""",
-                (task_id, json.dumps(payload), now, now),
+                (task_id, json.dumps(payload, allow_nan=False), now, now, max_attempts, now),
             )
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._task(row)
