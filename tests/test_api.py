@@ -108,6 +108,7 @@ class ApiTests(unittest.TestCase):
             self.base,
             node_id=remote_identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
         )
         origin = self.store.create_origin("origin-api-1", remote_identity["node_id"], "api-accept")
         task = signed_client.submit_federated(
@@ -128,6 +129,7 @@ class ApiTests(unittest.TestCase):
         client = NodeClient(
             self.base, node_id=identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
         )
         origin = self.store.create_origin(
             "origin-idempotent", identity["node_id"], "stable-delivery-001"
@@ -153,6 +155,7 @@ class ApiTests(unittest.TestCase):
         client = NodeClient(
             self.base, node_id=identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
         )
         origin = self.store.create_origin(
             "origin-replay", identity["node_id"], "replay-key"
@@ -176,6 +179,7 @@ class ApiTests(unittest.TestCase):
             self.base,
             node_id=remote_identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
         )
         unknown_origin = self.store.create_origin(
             "origin-untrusted", remote_identity["node_id"], "untrusted-key"
@@ -195,6 +199,7 @@ class ApiTests(unittest.TestCase):
             self.base,
             node_id=remote_identity["node_id"],
             signing_key=impostor.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
         )
         forged_origin = self.store.create_origin(
             "origin-forged", remote_identity["node_id"], "forged-key"
