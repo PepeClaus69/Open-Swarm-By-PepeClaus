@@ -50,10 +50,14 @@ def make_handler(store: Store, token: str | None = None):
 
         def _authorized_peer(self) -> str | None:
             node_id = self.headers.get("X-OpenSwarm-Node", "")
+            audience = self.headers.get("X-OpenSwarm-Audience", "")
             timestamp = self.headers.get("X-OpenSwarm-Timestamp", "")
             nonce = self.headers.get("X-OpenSwarm-Nonce", "")
             signature = self.headers.get("X-OpenSwarm-Signature", "")
-            if not node_id or not timestamp or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            if (
+                not node_id or audience != store.node_id() or not timestamp
+                or not re.fullmatch(r"[0-9a-f]{32}", nonce)
+            ):
                 return None
             try:
                 issued_at = int(timestamp)
@@ -69,7 +73,8 @@ def make_handler(store: Store, token: str | None = None):
                 public_key = decode_key(peer["public_key"])
                 signature_bytes = decode_key(signature)
                 message = request_signing_bytes(
-                    self.command, self.path, timestamp, nonce, getattr(self, "_raw_body", b"")
+                    self.command, self.path, audience, timestamp, nonce,
+                    getattr(self, "_raw_body", b"")
                 )
             except (ValueError, TypeError):
                 return None
