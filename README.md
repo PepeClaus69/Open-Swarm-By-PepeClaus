@@ -41,6 +41,15 @@ python -m openswarm submit "Summarize the project goals" --url http://127.0.0.1:
 python -m openswarm tasks --url http://127.0.0.1:8765
 ```
 
+Claim and finish work from a worker process:
+
+```bash
+python -m openswarm claim --worker-id worker-01 --url http://127.0.0.1:8765
+python -m openswarm finish TASK_ID --worker-id worker-01 --result '{"ok":true}' --url http://127.0.0.1:8765
+```
+
+Replace `TASK_ID` with the ID returned by the claim command. Use `--error "reason"` instead of `--result` to mark a task failed.
+
 The task API stores work; it does not execute an AI model. Execution is deliberately left to a worker or agent integration. This keeps the coordination layer independent of any particular model provider.
 
 ## Run a second node
