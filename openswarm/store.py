@@ -116,6 +116,28 @@ class Store:
             db.commit()
         return self._task(updated)
 
+    def renew_task(self, task_id: str, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
+        """Extend a live lease owned by worker_id; expired leases cannot be resurrected."""
+        if not 5 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 5 and 3600")
+        now = time.time()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM tasks WHERE id=? AND status='running' AND claimed_by=? AND lease_until>=?",
+                (task_id, worker_id, now),
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                return None
+            db.execute(
+                "UPDATE tasks SET lease_until=?, updated_at=? WHERE id=?",
+                (now + lease_seconds, now, task_id),
+            )
+            updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            db.commit()
+        return self._task(updated)
+
     def finish_task(
         self, task_id: str, worker_id: str, *, result: Any = None, error: str | None = None
     ) -> dict[str, Any] | None:
