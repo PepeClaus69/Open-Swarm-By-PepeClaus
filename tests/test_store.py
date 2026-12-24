@@ -50,6 +50,22 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(winners), 1)
         self.assertEqual(winners[0]["id"], task["id"])
 
+    def test_live_task_lease_can_be_renewed_only_by_owner(self):
+        task = self.store.create_task({"description": "long-running"})
+        claimed = self.store.claim_task("worker-a", 30)
+        self.assertEqual(claimed["id"], task["id"])
+        self.assertIsNone(self.store.renew_task(task["id"], "worker-b", 30))
+        renewed = self.store.renew_task(task["id"], "worker-a", 45)
+        self.assertEqual(renewed["claimed_by"], "worker-a")
+        self.assertGreaterEqual(renewed["lease_until"], claimed["lease_until"])
+
+    def test_expired_lease_cannot_be_resurrected(self):
+        task = self.store.create_task({"description": "expired"})
+        self.store.claim_task("worker-a", 30)
+        with self.store._connect() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        self.assertIsNone(self.store.renew_task(task["id"], "worker-a", 30))
+
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
