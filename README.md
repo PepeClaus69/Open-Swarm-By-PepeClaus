@@ -17,7 +17,7 @@ OPEN-SWARM is a small, inspectable Python framework for running independent node
 
 ## What it is not (yet)
 
-This first milestone is not a consensus network, distributed database, autonomous agent brain, encrypted transport layer, or production-hardened public internet service. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The initial peer registry is an operator-managed trust list.
+This milestone is not a consensus network, distributed database, autonomous agent brain, signed-request enforcement layer, encrypted transport layer, or production-hardened public internet service. Node keypairs and peer key pinning exist; signatures are not yet required or verified on API requests. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The initial peer registry is an operator-managed trust list.
 
 ## Requirements
 
@@ -29,7 +29,7 @@ This first milestone is not a consensus network, distributed database, autonomou
 From the repository root:
 
 ```bash
-python -m openswarm init --data-dir ./.openswarm
+python -m pip install .\npython -m openswarm init --data-dir ./.openswarm
 python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
 ```
 
@@ -156,7 +156,7 @@ No network access or external services are needed for the test suite.
 
 ## Current MVP scope
 
-- [x] Local node identity and health endpoint
+- [x] Stable node UUID and persistent Ed25519 keypair\n- [x] Public-key fingerprint discovery and explicit peer-key pinning\n- [x] Local node health endpoint
 - [x] SQLite-backed task persistence
 - [x] Task submission and listing
 - [x] Atomic task claiming with leases
@@ -168,7 +168,7 @@ No network access or external services are needed for the test suite.
 - [x] Optional bearer-token protection
 - [x] Standard-library test suite and CI
 - [x] Worker runtime and pluggable execution adapters
-- [ ] Signed node identity and message authentication
+- [ ] Signed request enforcement, replay protection, and key rotation
 - [ ] Delayed exponential retry scheduling and operator-managed dead-letter inspection
 - [ ] Protocol version negotiation and compatibility tests
 - [ ] Encrypted peer transport and deployment hardening
