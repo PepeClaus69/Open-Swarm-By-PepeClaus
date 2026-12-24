@@ -382,10 +382,7 @@ class Store:
                 (idempotency_key,),
             ).fetchone()
             if existing is not None:
-                if (
-                    existing["remote_node_id"] != remote_node_id
-                    or existing["origin_task_id"] != origin_task_id
-                ):
+                if existing["remote_node_id"] != remote_node_id:
                     db.rollback()
                     raise ValueError("idempotency key is already assigned to a different origin or peer")
                 db.commit()
