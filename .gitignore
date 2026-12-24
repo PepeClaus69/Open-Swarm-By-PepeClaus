@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.openswarm/
+*.sqlite3
+.coverage
+.pytest_cache/
+dist/
+build/
