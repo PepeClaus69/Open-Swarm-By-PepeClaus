@@ -29,7 +29,8 @@ This milestone is not a consensus network, distributed database, autonomous agen
 From the repository root:
 
 ```bash
-python -m pip install .\npython -m openswarm init --data-dir ./.openswarm
+python -m pip install .
+python -m openswarm init --data-dir ./.openswarm
 python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
 ```
 
@@ -99,10 +100,13 @@ python -m openswarm init --data-dir ./.openswarm-peer
 python -m openswarm serve --data-dir ./.openswarm-peer --host 127.0.0.1 --port 8766
 ```
 
-Register it from the first node:
+Retrieve both fingerprints and compare them through a separate trusted channel. Then pin each node on the other:
 
 ```bash
-python -m openswarm peer-add http://127.0.0.1:8766 --url http://127.0.0.1:8765
+python -m openswarm status --url http://127.0.0.1:8765
+python -m openswarm status --url http://127.0.0.1:8766
+python -m openswarm peer-add http://127.0.0.1:8766 --url http://127.0.0.1:8765 --expected-fingerprint NODE_B_FINGERPRINT
+python -m openswarm peer-add http://127.0.0.1:8765 --url http://127.0.0.1:8766 --expected-fingerprint NODE_A_FINGERPRINT
 python -m openswarm peers --url http://127.0.0.1:8765
 ```
 
@@ -142,7 +146,7 @@ The published port is bound to host loopback by default. For remote access, use 
 
 ## Architecture and replication model
 
-Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node, and automatic origin-result return, global scheduling, signed node identities, and exactly-once execution are not implemented yet. Design adapters to be idempotent because expired leases can lead to re-execution. A task defaults to three total claims; submitters may set `max_attempts` from 1 to 20. If a worker lease expires, another worker may reclaim the task until the attempt limit is reached. Once exhausted, the task is marked `failed` with an explicit lease-exhaustion error. A worker whose lease has expired cannot renew or finish the task, even if no replacement worker has claimed it yet. Explicit adapter-reported failures remain terminal in this version; automatic delayed retries and a separate dead-letter queue are not implemented.
+Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node, and automatic origin-result return, global scheduling, and exactly-once execution are not implemented yet. Design adapters to be idempotent because expired leases can lead to re-execution. A task defaults to three total claims; submitters may set `max_attempts` from 1 to 20. If a worker lease expires, another worker may reclaim the task until the attempt limit is reached. Once exhausted, the task is marked `failed` with an explicit lease-exhaustion error. A worker whose lease has expired cannot renew or finish the task, even if no replacement worker has claimed it yet. Explicit adapter-reported failures remain terminal in this version; automatic delayed retries and a separate dead-letter queue are not implemented.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust model, guarantees, current limitations, and protocol roadmap.
 
@@ -156,7 +160,9 @@ No network access or external services are needed for the test suite.
 
 ## Current MVP scope
 
-- [x] Stable node UUID and persistent Ed25519 keypair\n- [x] Public-key fingerprint discovery and explicit peer-key pinning\n- [x] Local node health endpoint
+- [x] Stable node UUID and persistent Ed25519 keypair
+- [x] Public-key fingerprint discovery and explicit peer-key pinning
+- [x] Local node health endpoint
 - [x] SQLite-backed task persistence
 - [x] Task submission and listing
 - [x] Atomic task claiming with leases
