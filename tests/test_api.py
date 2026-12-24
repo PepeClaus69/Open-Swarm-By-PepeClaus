@@ -48,11 +48,26 @@ class ApiTests(unittest.TestCase):
             self.request("GET", "/v1/node", auth=False)
         self.assertEqual(raised.exception.code, 401)
 
-    def test_submit_and_claim(self):
+    def test_submit_claim_and_finish(self):
         status, task = self.request("POST", "/v1/tasks", {"payload": {"description": "demo"}})
         self.assertEqual(status, 201)
         _, claimed = self.request("POST", "/v1/tasks/claim", {"worker_id": "test-worker"})
         self.assertEqual(claimed["task"]["id"], task["id"])
+        status, finished = self.request(
+            "POST", f"/v1/tasks/{task['id']}/finish",
+            {"worker_id": "test-worker", "result": {"done": True}},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(finished["status"], "completed")
+
+    def test_peer_registration(self):
+        status, result = self.request(
+            "POST", "/v1/peers", {"url": "http://127.0.0.1:8766", "name": "test-peer"}
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(result["peer"]["name"], "test-peer")
+        _, peers = self.request("GET", "/v1/peers")
+        self.assertEqual(len(peers["peers"]), 1)
 
     def test_invalid_payload_is_rejected(self):
         with self.assertRaises(HTTPError) as raised:
