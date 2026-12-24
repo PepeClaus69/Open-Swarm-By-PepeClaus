@@ -19,8 +19,14 @@ from .store import Store
 MAX_BODY = 256 * 1024
 
 
+def _reject_json_constant(value: str):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
 def _json_bytes(value: object) -> bytes:
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return json.dumps(
+        value, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
 
 
 def make_handler(store: Store, token: str | None = None):
@@ -84,7 +90,7 @@ def make_handler(store: Store, token: str | None = None):
             if not raw:
                 return {}
             self._raw_body = raw
-            value = json.loads(raw.decode("utf-8"), parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"invalid JSON constant: {value}")))
+            value = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
             if not isinstance(value, dict):
                 raise ValueError("JSON body must be an object")
             return value
