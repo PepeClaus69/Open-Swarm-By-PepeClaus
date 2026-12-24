@@ -109,6 +109,24 @@ class StoreTests(unittest.TestCase):
             names = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
         self.assertTrue({"attempts", "max_attempts", "available_at"}.issubset(names))
         self.assertTrue(upgraded.node_id())
+    def test_node_ed25519_identity_is_stable_and_unique_per_store(self):
+        first = self.store.node_identity()
+        second = self.store.node_identity()
+        other = Store(Path(self.tmp.name) / "other.sqlite3").node_identity()
+        self.assertEqual(first, second)
+        self.assertEqual(first["key_type"], "Ed25519")
+        self.assertEqual(len(first["fingerprint"]), 64)
+        self.assertNotEqual(first["public_key"], other["public_key"])
+
+    def test_peer_public_key_is_pinned_with_fingerprint(self):
+        other = Store(Path(self.tmp.name) / "peer.sqlite3").node_identity()
+        self.store.add_peer(
+            "https://peer.example", "peer", other["node_id"], other["public_key"]
+        )
+        peer = self.store.list_peers()[0]
+        self.assertEqual(peer["node_id"], other["node_id"])
+        self.assertEqual(peer["fingerprint"], other["fingerprint"])
+
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
