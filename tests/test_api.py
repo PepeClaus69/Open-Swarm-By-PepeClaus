@@ -11,6 +11,7 @@ from unittest.mock import patch
 from openswarm.client import NodeClient, NodeError
 from openswarm.server import make_handler
 from openswarm.store import Store
+from openswarm.worker import Worker
 
 
 class ApiTests(unittest.TestCase):
@@ -61,6 +62,26 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(finished["status"], "completed")
+
+    def test_worker_executes_adapter_through_live_http_api(self):
+        status, submitted = self.request(
+            "POST", "/v1/tasks",
+            {"payload": {"kind": "integration", "value": "real-http"}},
+        )
+        self.assertEqual(status, 201)
+        seen = []
+        worker = Worker(
+            NodeClient(self.base, "test-secret"),
+            worker_id="live-http-worker",
+            adapter=lambda payload: seen.append(payload) or {"processed": payload["value"]},
+            lease_seconds=5,
+        )
+        self.assertTrue(worker.run_once())
+        self.assertEqual(seen, [{"kind": "integration", "value": "real-http"}])
+        _, tasks = self.request("GET", "/v1/tasks")
+        completed = next(item for item in tasks["tasks"] if item["id"] == submitted["id"])
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"], {"processed": "real-http"})
 
     def test_lease_renewal_requires_owner_and_live_lease(self):
         _, task = self.request("POST", "/v1/tasks", {"payload": {"description": "long task"}})
