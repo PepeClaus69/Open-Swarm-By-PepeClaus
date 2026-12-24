@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
 
 from .client import NodeClient, NodeError
@@ -48,6 +49,10 @@ def main(argv=None) -> int:
     submit.add_argument("--identity-dir", default="./.openswarm", help="local node data directory used to sign federation requests")
     submit.add_argument("--idempotency-key", help="stable key to reuse when retrying a peer submission")
 
+    origin_status = sub.add_parser("origin-status", help="inspect a federated task result on the originating node")
+    origin_status.add_argument("origin_task_id")
+    origin_status.add_argument("--data-dir", default="./.openswarm")
+
     claim = sub.add_parser("claim", help="claim the next available task as a worker")
     claim.add_argument("--worker-id", required=True)
     claim.add_argument("--lease-seconds", type=int, default=60)
@@ -83,6 +88,13 @@ def main(argv=None) -> int:
                 parser.error("--port must be between 1 and 65535")
             serve(args.data_dir, args.host, args.port)
             return 0
+        if args.command == "origin-status":
+            store = Store(Path(args.data_dir) / "openswarm.sqlite3")
+            origin = store.get_origin(args.origin_task_id)
+            if origin is None:
+                raise NodeError("origin task was not found")
+            print(json.dumps(origin, indent=2))
+            return 0
 
         client = _client(args)
         if args.command == "status":
@@ -95,10 +107,18 @@ def main(argv=None) -> int:
             local_store = Store(Path(args.identity_dir) / "openswarm.sqlite3")
             source_node = local_store.node_id()
             if args.to_peer:
-                registered = {peer["url"].rstrip("/") for peer in client.peers()["peers"]}
                 peer_url = args.to_peer.rstrip("/")
-                if peer_url not in registered:
-                    raise NodeError("target is not in this node's trusted peer list; register it with peer-add first")
+                peers = {
+                    peer["url"].rstrip("/"): peer
+                    for peer in client.peers()["peers"]
+                }
+                peer = peers.get(peer_url)
+                if peer is None or not peer.get("node_id"):
+                    raise NodeError("target is not a pinned peer; register and verify it with peer-add first")
+                idempotency_key = args.idempotency_key or str(uuid.uuid4())
+                origin = local_store.create_origin(
+                    str(uuid.uuid4()), peer["node_id"], idempotency_key,
+                )
                 target = NodeClient(
                     peer_url,
                     node_id=source_node,
@@ -106,13 +126,23 @@ def main(argv=None) -> int:
                 )
                 task = target.submit_federated(
                     {"description": args.description},
-                    idempotency_key=args.idempotency_key,
+                    idempotency_key=idempotency_key,
+                    origin_task_id=origin["origin_task_id"],
                 )
+                if not local_store.update_origin_remote(
+                    origin["origin_task_id"], peer["node_id"], task["id"],
+                ):
+                    raise NodeError("remote task accepted but origin mapping could not be updated; retry with the same --idempotency-key")
+                output = {
+                    "origin": local_store.get_origin(origin["origin_task_id"]),
+                    "remote_task": task,
+                }
             else:
                 task = client.submit({
                     "description": args.description, "source_node": source_node,
                 })
-            print(json.dumps(task, indent=2))
+                output = task
+            print(json.dumps(output, indent=2))
         elif args.command == "claim":
             print(json.dumps(client.claim(args.worker_id, args.lease_seconds), indent=2))
         elif args.command == "finish":
