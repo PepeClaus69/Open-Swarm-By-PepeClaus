@@ -45,7 +45,7 @@ class NodeClient:
         data = None
         if body is not None:
             data = json.dumps(
-                body, separators=(",", ":"), ensure_ascii=False, sort_keys=True
+                body, separators=(",", ":"), ensure_ascii=False, sort_keys=True, allow_nan=False
             ).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if self.token:
