@@ -1,0 +1,123 @@
+# OPEN-SWARM by PepeClaus
+
+**Release 02 · An open-source foundation for independent agent nodes and peer-to-peer task coordination.**
+
+OPEN-SWARM is a small, inspectable Python framework for running independent nodes, exchanging tasks over HTTP, and coordinating work without requiring a centralized SaaS platform or a paid AI provider.
+
+> Status: initial MVP foundation. The first milestone is a reliable, testable node and task protocol—not a claim that a production-scale decentralized network already exists.
+
+## What this project is
+
+- A node you can run on your own machine or server.
+- A local SQLite task queue with durable state.
+- An HTTP API for health, node identity, tasks, and trusted peers.
+- Explicit peer registration and outbound task forwarding.
+- A CLI for starting nodes and managing work.
+- A standard-library-only core: no runtime dependencies, API keys, or token ownership required.
+
+## What it is not (yet)
+
+This first milestone is not a consensus network, distributed database, autonomous agent brain, encrypted transport layer, or production-hardened public internet service. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The initial peer registry is an operator-managed trust list.
+
+## Requirements
+
+- Python 3.10+
+- No third-party runtime dependencies
+
+## Quick start
+
+From the repository root:
+
+```bash
+python -m openswarm init --data-dir ./.openswarm
+python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
+```
+
+In another terminal:
+
+```bash
+python -m openswarm status --url http://127.0.0.1:8765
+python -m openswarm submit "Summarize the project goals" --url http://127.0.0.1:8765
+python -m openswarm tasks --url http://127.0.0.1:8765
+```
+
+The task API stores work; it does not execute an AI model. Execution is deliberately left to a worker or agent integration. This keeps the coordination layer independent of any particular model provider.
+
+## Run a second node
+
+Start another node on a different port:
+
+```bash
+python -m openswarm init --data-dir ./.openswarm-peer
+python -m openswarm serve --data-dir ./.openswarm-peer --host 127.0.0.1 --port 8766
+```
+
+Register it from the first node:
+
+```bash
+python -m openswarm peer-add http://127.0.0.1:8766 --url http://127.0.0.1:8765
+python -m openswarm peers --url http://127.0.0.1:8765
+```
+
+Forward a task to the trusted peer:
+
+```bash
+python -m openswarm submit "Run the second-node demo" --to-peer http://127.0.0.1:8766 --url http://127.0.0.1:8765
+```
+
+## Security
+
+- The server binds to loopback by default in the CLI example.
+- Set `OPENSWARM_TOKEN` to require bearer authentication for write operations and peer/task data access.
+- Keep peer URLs operator-managed. Do not register unknown peers.
+- Do not expose an unauthenticated node to the public internet.
+- Use a reverse proxy with HTTPS, firewall rules, and a strong token for remote deployments.
+- Task payloads are data, not trusted instructions. Any worker executing tasks must apply its own sandboxing and authorization policy.
+
+Example protected node:
+
+```bash
+OPENSWARM_TOKEN="replace-with-a-long-random-secret" python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
+```
+
+Then pass the same token to CLI commands using `--token`.
+
+## Development and tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+No network access or external services are needed for the test suite.
+
+## Current MVP scope
+
+- [x] Local node identity and health endpoint
+- [x] SQLite-backed task persistence
+- [x] Task submission and listing
+- [x] Atomic task claiming with leases
+- [x] Task completion and failure reporting
+- [x] Explicit trusted-peer registry
+- [x] Forwarding tasks to a registered peer
+- [x] Optional bearer-token protection
+- [x] Standard-library test suite and CI
+- [ ] Worker runtime and pluggable execution adapters
+- [ ] Signed node identity and message authentication
+- [ ] Retry policy, dead-letter queue, and lease recovery
+- [ ] Protocol version negotiation and compatibility tests
+- [ ] Encrypted peer transport and deployment hardening
+
+## Contributing
+
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), review [SECURITY.md](SECURITY.md), and keep changes small, tested, and documented.
+
+## Project links
+
+- PepeClaus project hub: https://github.com/PepeClaus69/Pepe-Claus
+- Community-built Telegram channel: https://t.me/OfficialPepeClause
+
+The software is open source and does not require purchasing or holding any token to use, inspect, or contribute.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
