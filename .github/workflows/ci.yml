@@ -33,3 +33,27 @@ jobs:
         run: python -m compileall -q openswarm examples tests
       - name: Run unit and API tests
         run: python -m unittest discover -s tests -v
+
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production container
+        run: docker build --pull -t openswarm-ci .
+      - name: Start protected node
+        run: docker run -d --name openswarm-ci -e OPENSWARM_TOKEN=ci-secret -p 127.0.0.1:8765:8765 openswarm-ci
+      - name: Verify health and Ed25519 identity endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8765/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8765/health
+          curl --fail --silent -H "Authorization: Bearer ci-secret" http://127.0.0.1:8765/v1/node | python -c "import json,sys; d=json.load(sys.stdin); assert d['key_type']=='Ed25519'; assert len(d['fingerprint'])==64"
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs openswarm-ci
+      - name: Remove container
+        if: always()
+        run: docker rm -f openswarm-ci || true
