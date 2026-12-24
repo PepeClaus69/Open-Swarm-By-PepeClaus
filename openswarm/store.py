@@ -18,12 +18,21 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
+        try:
+            os.chmod(self.path.parent, 0o700)
+        except OSError:
+            pass
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA busy_timeout=10000")
+        for protected in (self.path, Path(str(self.path) + "-wal"), Path(str(self.path) + "-shm")):
+            try:
+                os.chmod(protected, 0o600)
+            except OSError:
+                pass
         return db
 
     def _init_db(self) -> None:
