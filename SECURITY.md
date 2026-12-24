@@ -7,8 +7,8 @@ OPEN-SWARM is an early MVP and is not yet recommended for exposure to the public
 ## Safe deployment
 
 - Bind to loopback unless remote access is intentional.
-- Set a strong `OPENSWARM_TOKEN` for any shared environment.
-- Use HTTPS through a trusted reverse proxy for remote traffic.
+- Set a strong `OPENSWARM_TOKEN` for any shared environment.\n- Protect each node data directory and its backups: the SQLite metadata contains the Ed25519 private key in raw, unencrypted form.\n- Verify remote Ed25519 fingerprints out of band before pinning peers.
+- Use HTTPS through a trusted reverse proxy for remote traffic.\n- Do not treat the current Ed25519 key pinning as request authentication: API request signatures and replay protection are not yet enforced.
 - Restrict network access with firewall rules or a private overlay network.
 - Register only peers you explicitly trust.
 - Do not let untrusted task payloads execute shell commands or code.
