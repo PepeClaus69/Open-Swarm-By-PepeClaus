@@ -1,4 +1,4 @@
-"""Ed25519 node identity primitives used by OPEN-SWARM."""
+"""Ed25519 node identity and signed-request primitives."""
 from __future__ import annotations
 
 import base64
@@ -17,10 +17,11 @@ def decode_key(value: str) -> bytes:
     if not isinstance(value, str) or not value:
         raise ValueError("key must be a non-empty base64url string")
     try:
-        raw = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
+        return base64.b64decode(
+            value + "=" * (-len(value) % 4), altchars=b"-_", validate=True
+        )
     except Exception as exc:
         raise ValueError("key is not valid base64url") from exc
-    return raw
 
 
 def generate_private_key() -> bytes:
@@ -58,8 +59,10 @@ def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
         return False
 
 
-def request_signing_bytes(method: str, path: str, timestamp: str, nonce: str, body: bytes) -> bytes:
+def request_signing_bytes(
+    method: str, path: str, timestamp: str, nonce: str, body: bytes
+) -> bytes:
     """Canonical bytes for HTTP peer-request signatures."""
     digest = hashlib.sha256(body).hexdigest()
-    canonical = "\\n".join((method.upper(), path, timestamp, nonce, digest))
+    canonical = "\n".join((method.upper(), path, timestamp, nonce, digest))
     return canonical.encode("utf-8")
