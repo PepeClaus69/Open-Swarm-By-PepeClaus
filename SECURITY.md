@@ -7,8 +7,12 @@ OPEN-SWARM is an early MVP and is not yet recommended for exposure to the public
 ## Safe deployment
 
 - Bind to loopback unless remote access is intentional.
-- Set a strong `OPENSWARM_TOKEN` for any shared environment.\n- Protect each node data directory and its backups: the SQLite metadata contains the Ed25519 private key in raw, unencrypted form.\n- Verify remote Ed25519 fingerprints out of band before pinning peers.
-- Use HTTPS through a trusted reverse proxy for remote traffic.\n- Federated task submissions use Ed25519 signatures from pinned peers with timestamp and nonce replay protection. Other administrative and worker-control endpoints still use bearer-token authentication.\n- Protect node private keys and verify peer fingerprints out of band before trusting them. Key rotation and revocation are not implemented.
+- Set a strong `OPENSWARM_TOKEN` for any shared environment.
+- Protect each node data directory and its backups: the SQLite metadata contains the Ed25519 private key in raw, unencrypted form.
+- Verify remote Ed25519 fingerprints out of band before pinning peers.
+- Use HTTPS through a trusted reverse proxy for remote traffic.
+- Federated task submissions use Ed25519 signatures from pinned peers with timestamp and nonce replay protection. Other administrative and worker-control endpoints still use bearer-token authentication.
+- Protect node private keys and verify peer fingerprints out of band before trusting them. Key rotation and revocation are not implemented.
 - Restrict network access with firewall rules or a private overlay network.
 - Register only peers you explicitly trust.
 - Do not let untrusted task payloads execute shell commands or code.
