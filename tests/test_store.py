@@ -205,6 +205,31 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(outbox[0]["payload"]["status"], "failed")
         self.assertIn("maximum attempts exhausted", outbox[0]["payload"]["error"])
 
+    def test_origin_result_requires_expected_peer_and_is_idempotent(self):
+        origin = self.store.create_origin("origin-safe", "peer-a", "safe-key")
+        self.assertIsNone(
+            self.store.complete_origin(
+                origin["origin_task_id"], "peer-b", "remote-task",
+                result={"ok": True},
+            )
+        )
+        first = self.store.complete_origin(
+            origin["origin_task_id"], "peer-a", "remote-task",
+            result={"ok": True},
+        )
+        duplicate = self.store.complete_origin(
+            origin["origin_task_id"], "peer-a", "remote-task",
+            result={"ok": True},
+        )
+        self.assertEqual(first["status"], "completed")
+        self.assertEqual(duplicate["result"], {"ok": True})
+        self.assertIsNone(
+            self.store.complete_origin(
+                origin["origin_task_id"], "peer-a", "different-task",
+                result={"ok": False},
+            )
+        )
+
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
