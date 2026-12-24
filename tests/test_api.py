@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from openswarm.client import NodeClient
+from openswarm.client import NodeClient, NodeError
 from openswarm.server import make_handler
 from openswarm.store import Store
 
@@ -120,7 +120,7 @@ class ApiTests(unittest.TestCase):
             node_id=remote_identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(NodeError):
             unknown.submit_federated({"description": "untrusted"})
 
         self.store.add_peer(
