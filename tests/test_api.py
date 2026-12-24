@@ -210,6 +210,59 @@ class ApiTests(unittest.TestCase):
                 origin_task_id=forged_origin["origin_task_id"],
             )
 
+    def test_federated_idempotency_rejects_same_key_with_changed_payload(self):
+        remote_store = Store(Path(self.tmp.name) / "remote-conflict.sqlite3")
+        identity = remote_store.node_identity()
+        self.store.add_peer(
+            "https://remote-conflict.example", "remote",
+            identity["node_id"], identity["public_key"],
+        )
+        client = NodeClient(
+            self.base, node_id=identity["node_id"],
+            signing_key=remote_store.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
+        )
+        origin = self.store.create_origin(
+            "origin-conflict", identity["node_id"], "conflict-key"
+        )
+        client.submit_federated(
+            {"description": "original"}, idempotency_key="conflict-key",
+            origin_task_id=origin["origin_task_id"],
+        )
+        with self.assertRaises(NodeError):
+            client.submit_federated(
+                {"description": "changed"}, idempotency_key="conflict-key",
+                origin_task_id=origin["origin_task_id"],
+            )
+
+    def test_signed_result_callback_rejects_inconsistent_terminal_state(self):
+        remote_store = Store(Path(self.tmp.name) / "remote-result.sqlite3")
+        identity = remote_store.node_identity()
+        self.store.add_peer(
+            "https://remote-result.example", "remote",
+            identity["node_id"], identity["public_key"],
+        )
+        client = NodeClient(
+            self.base, node_id=identity["node_id"],
+            signing_key=remote_store.private_key_bytes(),
+            audience_node_id=self.store.node_id(),
+        )
+        origin = self.store.create_origin(
+            "origin-result-invalid", identity["node_id"], "result-invalid-key"
+        )
+        with self.assertRaises(NodeError):
+            client.submit_result({
+                "origin_task_id": origin["origin_task_id"],
+                "remote_task_id": "remote-task-1",
+                "idempotency_key": "result:" + origin["origin_task_id"],
+                "status": "completed",
+                "error": "this must be rejected",
+                "result": None,
+            })
+        self.assertEqual(
+            self.store.get_origin(origin["origin_task_id"])["status"], "pending"
+        )
+
     def test_peer_registration(self):
         status, result = self.request(
             "POST", "/v1/peers", {"url": "http://127.0.0.1:8766", "name": "test-peer"}
