@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from unittest.mock import patch
 
 from openswarm.client import NodeClient, NodeError
 from openswarm.server import make_handler
@@ -111,6 +112,23 @@ class ApiTests(unittest.TestCase):
         task = signed_client.submit_federated({"description": "signed remote work"})
         self.assertEqual(task["status"], "queued")
         self.assertEqual(task["payload"]["source_node"], remote_identity["node_id"])
+
+    def test_signed_federation_rejects_replayed_nonce(self):
+        remote_store = Store(Path(self.tmp.name) / "remote-replay.sqlite3")
+        identity = remote_store.node_identity()
+        self.store.add_peer(
+            "https://remote-replay.example", "remote",
+            identity["node_id"], identity["public_key"],
+        )
+        client = NodeClient(
+            self.base, node_id=identity["node_id"],
+            signing_key=remote_store.private_key_bytes(),
+        )
+        with patch("openswarm.client.secrets.token_hex", return_value="a" * 32):
+            first = client.submit_federated({"description": "first delivery"})
+            self.assertEqual(first["status"], "queued")
+            with self.assertRaises(NodeError):
+                client.submit_federated({"description": "first delivery"})
 
     def test_signed_federation_rejects_unknown_or_wrong_signing_key(self):
         remote_store = Store(Path(self.tmp.name) / "remote.sqlite3")
