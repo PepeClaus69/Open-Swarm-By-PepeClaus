@@ -43,6 +43,7 @@ class FederationTests(unittest.TestCase):
                     url_b,
                     node_id=identity_a["node_id"],
                     signing_key=store_a.private_key_bytes(),
+                    audience_node_id=identity_b["node_id"],
                 )
                 remote_task = sender.submit_federated(
                     {"description": "complete and return this task"},
