@@ -103,6 +103,16 @@ def make_handler(store: Store, token: str | None = None):
                 if not isinstance(lease, int) or isinstance(lease, bool) or not 5 <= lease <= 3600:
                     return self._send(400, {"error": "lease_seconds must be between 5 and 3600"})
                 return self._send(200, {"task": store.claim_task(worker_id, lease)})
+            match = re.fullmatch(r"/v1/tasks/([0-9a-fA-F-]{36})/renew", self.path)
+            if match:
+                worker_id = data.get("worker_id")
+                lease = data.get("lease_seconds", 60)
+                if not isinstance(worker_id, str) or not worker_id.strip():
+                    return self._send(400, {"error": "worker_id is required"})
+                if not isinstance(lease, int) or isinstance(lease, bool) or not 5 <= lease <= 3600:
+                    return self._send(400, {"error": "lease_seconds must be between 5 and 3600"})
+                task = store.renew_task(match.group(1), worker_id, lease)
+                return self._send(200, task) if task else self._send(409, {"error": "task lease is expired or not owned by this worker"})
             match = re.fullmatch(r"/v1/tasks/([0-9a-fA-F-]{36})/finish", self.path)
             if match:
                 worker_id = data.get("worker_id")
