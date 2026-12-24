@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -97,6 +98,17 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(task["max_attempts"], 7)
         self.assertEqual(task["attempts"], 0)
 
+    def test_existing_database_schema_is_upgraded_in_place(self):
+        legacy_path = Path(self.tmp.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as db:
+            db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed')), created_at REAL NOT NULL, updated_at REAL NOT NULL, claimed_by TEXT, lease_until REAL, result TEXT, error TEXT)")
+            db.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("CREATE TABLE peers (url TEXT PRIMARY KEY, name TEXT NOT NULL, added_at REAL NOT NULL)")
+        upgraded = Store(legacy_path)
+        with sqlite3.connect(legacy_path) as db:
+            names = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
+        self.assertTrue({"attempts", "max_attempts", "available_at"}.issubset(names))
+        self.assertTrue(upgraded.node_id())
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
