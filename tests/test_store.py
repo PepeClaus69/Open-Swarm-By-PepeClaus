@@ -143,8 +143,12 @@ class StoreTests(unittest.TestCase):
             {"value": "original"}, origin_node="node-a", idempotency_key="delivery-1"
         )
         duplicate = self.store.create_task(
-            {"value": "retry"}, origin_node="node-a", idempotency_key="delivery-1"
+            {"value": "original"}, origin_node="node-a", idempotency_key="delivery-1"
         )
+        with self.assertRaisesRegex(ValueError, "different payload"):
+            self.store.create_task(
+                {"value": "changed"}, origin_node="node-a", idempotency_key="delivery-1"
+            )
         other_origin = self.store.create_task(
             {"value": "separate"}, origin_node="node-b", idempotency_key="delivery-1"
         )
