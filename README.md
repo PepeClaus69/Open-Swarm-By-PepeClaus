@@ -167,7 +167,7 @@ No network access or external services are needed for the test suite.
 - [x] Forwarding tasks to a registered peer
 - [x] Optional bearer-token protection
 - [x] Standard-library test suite and CI
-- [ ] Worker runtime and pluggable execution adapters
+- [x] Worker runtime and pluggable execution adapters
 - [ ] Signed node identity and message authentication
 - [ ] Delayed exponential retry scheduling and operator-managed dead-letter inspection
 - [ ] Protocol version negotiation and compatibility tests
