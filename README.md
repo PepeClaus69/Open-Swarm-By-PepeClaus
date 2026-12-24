@@ -52,6 +52,44 @@ Replace `TASK_ID` with the ID returned by the claim command. Use `--error "reaso
 
 The task API stores work; it does not execute an AI model. Execution is deliberately left to a worker or agent integration. This keeps the coordination layer independent of any particular model provider.
 
+## Run a provider-neutral worker
+
+OPEN-SWARM now includes a small worker loop that claims tasks, passes each task payload to an operator-supplied Python adapter, and reports the adapter result or failure to the node. The core does not dynamically load code from task payloads and does not require a model provider.
+
+Start a node, then submit a task in another terminal:
+
+```bash
+python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
+python -m openswarm submit "Describe this task" --url http://127.0.0.1:8765
+```
+
+Run the included harmless example adapter from the repository root:
+
+```bash
+python examples/echo_worker.py --url http://127.0.0.1:8765 --max-tasks 1
+```
+
+For custom integrations, inject a callable adapter:
+
+```python
+from openswarm.client import NodeClient
+from openswarm.worker import Worker
+
+def my_adapter(payload: dict) -> dict:
+    # Call your own local model or approved service here.
+    # Apply your own tool permissions, validation, and sandboxing.
+    return {"received": payload}
+
+worker = Worker(
+    NodeClient("http://127.0.0.1:8765"),
+    worker_id="my-worker",
+    adapter=my_adapter,
+)
+worker.run_forever()
+```
+
+The adapter is trusted local code. Do not let untrusted task payloads select Python modules, shell commands, tools, or credentials. Run workers with least privilege and add explicit timeouts and sandboxing appropriate to your environment.
+
 ## Run a second node
 
 Start another node on a different port:
