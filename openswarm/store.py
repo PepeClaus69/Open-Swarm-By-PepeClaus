@@ -514,6 +514,29 @@ class Store:
             items.append(item)
         return items
 
+    def list_outbox(self, limit: int = 100) -> list[dict[str, Any]]:
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT * FROM federation_outbox ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = json.loads(item["payload"])
+            items.append(item)
+        return items
+
+    def requeue_outbox(self, outbox_id: int) -> bool:
+        with closing(self._connect()) as db:
+            cursor = db.execute(
+                """UPDATE federation_outbox SET status='pending',attempts=0,
+                   next_attempt_at=?,last_error=NULL,delivered_at=NULL
+                   WHERE id=? AND status='dead'""",
+                (time.time(), outbox_id),
+            )
+        return cursor.rowcount == 1
+
     def mark_outbox_delivered(self, outbox_id: int) -> None:
         with closing(self._connect()) as db:
             db.execute(
