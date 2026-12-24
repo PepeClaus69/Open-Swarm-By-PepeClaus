@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from openswarm.store import Store
@@ -31,6 +32,23 @@ class StoreTests(unittest.TestCase):
         finished = self.store.finish_task(task["id"], "worker-a", error="expected failure")
         self.assertEqual(finished["status"], "failed")
         self.assertEqual(finished["error"], "expected failure")
+
+    def test_expired_lease_can_be_reclaimed(self):
+        task = self.store.create_task({"description": "lease"})
+        self.store.claim_task("worker-a", 30)
+        with self.store._connect() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        reclaimed = self.store.claim_task("worker-b", 30)
+        self.assertEqual(reclaimed["id"], task["id"])
+        self.assertEqual(reclaimed["claimed_by"], "worker-b")
+
+    def test_concurrent_claims_do_not_duplicate_a_task(self):
+        task = self.store.create_task({"description": "one worker only"})
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            claims = list(pool.map(lambda n: self.store.claim_task(f"worker-{n}"), range(8)))
+        winners = [claim for claim in claims if claim is not None]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(winners[0]["id"], task["id"])
 
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
