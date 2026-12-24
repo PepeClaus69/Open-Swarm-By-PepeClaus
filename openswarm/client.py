@@ -50,6 +50,20 @@ class NodeClient:
     def tasks(self):
         return self.request("GET", "/v1/tasks")
 
+    def claim(self, worker_id: str, lease_seconds: int = 60):
+        return self.request(
+            "POST", "/v1/tasks/claim",
+            {"worker_id": worker_id, "lease_seconds": lease_seconds},
+        )
+
+    def finish(self, task_id: str, worker_id: str, *, result=None, error=None):
+        body = {"worker_id": worker_id}
+        if error is not None:
+            body["error"] = error
+        elif result is not None:
+            body["result"] = result
+        return self.request("POST", f"/v1/tasks/{task_id}/finish", body)
+
     def peers(self):
         return self.request("GET", "/v1/peers")
 
