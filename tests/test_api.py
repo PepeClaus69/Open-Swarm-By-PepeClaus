@@ -311,6 +311,20 @@ class ApiTests(unittest.TestCase):
             self.request("POST", "/v1/tasks", {"payload": {}, "max_attempts": 21})
         self.assertEqual(invalid.exception.code, 400)
 
+    def test_oversized_request_body_returns_413(self):
+        request = Request(
+            self.base + "/v1/tasks",
+            data=b"x" * (256 * 1024 + 1),
+            headers={
+                "Authorization": "Bearer test-secret",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request, timeout=3)
+        self.assertEqual(raised.exception.code, 413)
+
     def test_invalid_payload_is_rejected(self):
         with self.assertRaises(HTTPError) as raised:
             self.request("POST", "/v1/tasks", {"payload": "not-an-object"})
