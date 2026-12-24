@@ -139,6 +139,8 @@ def make_handler(store: Store, token: str | None = None):
                 return self._send(401, {"error": "unauthorized"})
             try:
                 data = self._body()
+            except RequestTooLarge as exc:
+                return self._send(413, {"error": str(exc)})
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return self._send(400, {"error": str(exc)})
             if is_federation:
