@@ -1,7 +1,6 @@
 """Small HTTP API for an OPEN-SWARM node."""
 from __future__ import annotations
 
-import hashlib
 import ipaddress
 import json
 import os
