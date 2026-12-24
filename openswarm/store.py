@@ -420,6 +420,20 @@ class Store:
             item["result"] = json.loads(item["result"])
         return item
 
+    def list_origins(self, limit: int = 100) -> list[dict[str, Any]]:
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT * FROM federation_origins ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            if item["result"] is not None:
+                item["result"] = json.loads(item["result"])
+            items.append(item)
+        return items
+
     def update_origin_remote(self, origin_task_id: str, remote_node_id: str, remote_task_id: str) -> bool:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
