@@ -9,6 +9,7 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .identity import decode_key, encode_key, fingerprint, generate_private_key, public_key_from_private
 
@@ -601,6 +602,17 @@ class Store:
     def add_peer(
         self, url: str, name: str, node_id: str | None = None, public_key: str | None = None
     ) -> None:
+        if not isinstance(url, str) or len(url) > 2048:
+            raise ValueError("peer URL must be a string no longer than 2048 characters")
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.query or parsed.fragment or parsed.path not in ("", "/")
+        ):
+            raise ValueError("peer URL must be an http(s) origin without credentials, path, query, or fragment")
+        if not isinstance(name, str) or not name.strip() or len(name) > 128:
+            raise ValueError("peer name must be a non-empty string (max 128)")
         if (node_id is None) != (public_key is None):
             raise ValueError("node_id and public_key must be supplied together")
         peer_fingerprint = None
