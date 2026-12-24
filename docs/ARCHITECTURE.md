@@ -6,7 +6,7 @@ OPEN-SWARM is a federated, operator-controlled task network. Each node owns its 
 
 ## Current implementation
 
-- **Node identity:** a UUID persisted in each node's SQLite metadata table.
+- **Node identity:** a stable UUID plus a persistent Ed25519 keypair stored in the node's SQLite metadata. The public key and SHA-256 fingerprint are exposed through the authenticated node endpoint. The SQLite database file is restricted to owner read/write permissions where the platform permits.
 - **Persistence:** SQLite in WAL mode with per-operation connections and transactional task claiming.
 - **Task lifecycle:** queued -> running -> completed or failed. A running task has a worker owner and lease expiry.
 - **Concurrency:** task claims use `BEGIN IMMEDIATE` so competing workers cannot claim the same queued row concurrently.
@@ -14,12 +14,12 @@ OPEN-SWARM is a federated, operator-controlled task network. Each node owns its 
 - **Lease fencing:** renewals and completion both require the current worker to own a still-live lease. A worker cannot publish a late result after expiry, even if another worker has not claimed the task yet.
 - **Schema migration:** older SQLite databases receive the attempt and availability columns in place when opened.
 - **Worker execution:** a local, operator-supplied adapter receives a JSON payload. Payloads are never evaluated as Python or shell commands by the core.
-- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
+- **Peer identity pinning:** peer registration can store the remote node UUID, Ed25519 public key, and SHA-256 fingerprint. The CLI supports an expected fingerprint check; without it, registration is trust-on-first-use and must be verified out of band.\n- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
 - **Transport access control:** optional bearer-token authentication. Non-loopback server binds are refused unless `OPENSWARM_TOKEN` is set.
 
 ## Trust and security boundaries
 
-The current bearer token is a shared-secret trust domain, not cryptographic node identity. Nodes configured with the same token share access within that domain. Peer registration is an operator decision. The HTTP API is not encrypted by itself: use loopback, a private overlay network, or a reverse proxy providing TLS. Do not expose a node directly to the public internet.
+The Ed25519 keypair establishes a persistent cryptographic identity and the peer registry can pin public keys, but the current HTTP API does not yet sign or verify requests against those keys. The bearer token remains a shared-secret access-control mechanism, not proof of node identity. Nodes configured with the same token share access within that domain. Peer registration is an operator decision. The HTTP API is not encrypted by itself: use loopback, a private overlay network, or a reverse proxy providing TLS. Do not expose a node directly to the public internet.
 
 A worker adapter is trusted local code. Treat task payloads as untrusted data. Adapters must validate input, restrict tools, avoid shell interpolation, enforce timeouts, and run with least privilege. The example adapter is intentionally harmless.
 
@@ -27,7 +27,7 @@ A worker adapter is trusted local code. Treat task payloads as untrusted data. A
 
 This release is federated task forwarding, not consensus replication. Each node has its own authoritative task database. Forwarding a task to a peer creates work on that peer; it does not create a globally replicated database or guarantee exactly-once execution. Worker leases provide bounded at-least-once recovery behavior: a task may be executed again after a lease expires or a worker loses connectivity, up to its configured maximum number of claims. Once that limit is reached the task is marked failed. Explicit adapter-reported failures are terminal in this version; delayed exponential retries and a separate dead-letter queue are not yet implemented. Adapters should therefore be idempotent.
 
-There is no automatic peer discovery, global scheduler, consensus algorithm, distributed transaction, signed message identity, or automatic result replication to an origin node yet. Those features require explicit protocol design and failure testing before being represented as production capabilities.
+There is no automatic peer discovery, global scheduler, consensus algorithm, distributed transaction, signed-request enforcement, replay protection, key rotation, or automatic result replication to an origin node yet. Those features require explicit protocol design and failure testing before being represented as production capabilities.
 
 ## Operational deployment
 
