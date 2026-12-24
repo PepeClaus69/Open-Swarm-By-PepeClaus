@@ -1,0 +1,65 @@
+# Operations guide
+
+## Run locally
+
+```bash
+python -m openswarm init --data-dir ./.openswarm
+OPENSWARM_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+  python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
+```
+
+Use the same token in the CLI environment when accessing protected routes:
+
+```bash
+export OPENSWARM_TOKEN='your-secret'
+python -m openswarm status
+python -m openswarm submit "Example task"
+python -m openswarm claim --worker-id worker-a
+```
+
+## Run with Docker Compose
+
+Copy `.env.example` to `.env`, replace the placeholder with a strong random secret, then:
+
+```bash
+docker compose up --build -d
+docker compose logs -f
+docker compose down
+```
+
+The compose file binds the published port to host loopback by default. Put a TLS reverse proxy or private overlay in front of the node before remote use. Do not commit `.env`.
+
+## Run two local nodes
+
+Start two terminals with separate data directories and ports. Set the same shared token for this initial trust model:
+
+```bash
+export OPENSWARM_TOKEN='replace-with-a-long-random-secret'
+python -m openswarm serve --data-dir ./.node-a --host 127.0.0.1 --port 8765
+```
+
+```bash
+export OPENSWARM_TOKEN='replace-with-a-long-random-secret'
+python -m openswarm serve --data-dir ./.node-b --host 127.0.0.1 --port 8766
+```
+
+Register the second node on the first and submit a task to it:
+
+```bash
+python -m openswarm peer-add http://127.0.0.1:8766 --name node-b
+python -m openswarm submit "work for node b" --to-peer http://127.0.0.1:8766
+```
+
+The receiving node owns the forwarded task. The current protocol does not yet automatically return a result to the originating node.
+
+## Backups and recovery
+
+- Stop the node before making a raw filesystem copy of its data directory, or use SQLite's online backup API.
+- Preserve the database file and its WAL state as a consistent unit.
+- Keep tokens out of source control, logs, issue reports, and task payloads.
+- After restoring a node, verify `status`, `tasks`, and `peers` before reconnecting it.
+- Expired leases may be reclaimed. Design adapters to tolerate duplicate execution.
+
+## Monitoring
+
+The current `/health` endpoint is a liveness check only. It does not certify peer reachability, queue health, disk capacity, or worker availability. Production monitoring should separately probe these dependencies.
