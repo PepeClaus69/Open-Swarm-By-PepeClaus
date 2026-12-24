@@ -46,6 +46,7 @@ def main(argv=None) -> int:
     submit.add_argument("--token")
     submit.add_argument("--to-peer", help="registered peer URL to receive this task")
     submit.add_argument("--identity-dir", default="./.openswarm", help="local node data directory used to sign federation requests")
+    submit.add_argument("--idempotency-key", help="stable key to reuse when retrying a peer submission")
 
     claim = sub.add_parser("claim", help="claim the next available task as a worker")
     claim.add_argument("--worker-id", required=True)
@@ -103,7 +104,7 @@ def main(argv=None) -> int:
                     node_id=source_node,
                     signing_key=local_store.private_key_bytes(),
                 )
-                task = target.submit_federated({"description": args.description})
+                task = target.submit_federated(\n                    {"description": args.description},\n                    idempotency_key=args.idempotency_key,\n                )
             else:
                 task = client.submit({
                     "description": args.description, "source_node": source_node,
