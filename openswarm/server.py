@@ -1,15 +1,18 @@
 """Small HTTP API for an OPEN-SWARM node."""
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
 import re
 import secrets
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 from . import PROTOCOL_VERSION, __version__
+from .identity import decode_key, request_signing_bytes, verify
 from .store import Store
 
 MAX_BODY = 256 * 1024
@@ -38,6 +41,37 @@ def make_handler(store: Store, token: str | None = None):
             supplied = self.headers.get("Authorization", "")
             return secrets.compare_digest(supplied, "Bearer " + token)
 
+        def _authorized_peer(self) -> str | None:
+            node_id = self.headers.get("X-OpenSwarm-Node", "")
+            timestamp = self.headers.get("X-OpenSwarm-Timestamp", "")
+            nonce = self.headers.get("X-OpenSwarm-Nonce", "")
+            signature = self.headers.get("X-OpenSwarm-Signature", "")
+            if not node_id or not timestamp or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+                return None
+            try:
+                issued_at = int(timestamp)
+            except ValueError:
+                return None
+            now = time.time()
+            if abs(now - issued_at) > 300:
+                return None
+            peer = store.trusted_peer(node_id)
+            if peer is None:
+                return None
+            try:
+                public_key = decode_key(peer["public_key"])
+                signature_bytes = decode_key(signature)
+                message = request_signing_bytes(
+                    self.command, self.path, timestamp, nonce, getattr(self, "_raw_body", b"")
+                )
+            except (ValueError, TypeError):
+                return None
+            if not verify(public_key, message, signature_bytes):
+                return None
+            if not store.accept_peer_nonce(node_id, nonce, now):
+                return None
+            return node_id
+
         def _body(self) -> dict:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -48,7 +82,7 @@ def make_handler(store: Store, token: str | None = None):
             raw = self.rfile.read(length)
             if not raw:
                 return {}
-            value = json.loads(raw.decode("utf-8"))
+            self._raw_body = raw\n            value = json.loads(raw.decode("utf-8"))
             if not isinstance(value, dict):
                 raise ValueError("JSON body must be an object")
             return value
@@ -88,6 +122,24 @@ def make_handler(store: Store, token: str | None = None):
                 data = self._body()
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return self._send(400, {"error": str(exc)})
+            if is_federation:
+                authenticated_node = self._authorized_peer()
+                if authenticated_node is None:
+                    return self._send(401, {"error": "valid trusted-node signature required"})
+                payload = data.get("payload")
+                if not isinstance(payload, dict):
+                    return self._send(400, {"error": "payload must be a JSON object"})
+                if len(_json_bytes(payload)) > MAX_BODY:
+                    return self._send(413, {"error": "payload too large"})
+                max_attempts = data.get("max_attempts", 3)
+                if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 20:
+                    return self._send(400, {"error": "max_attempts must be between 1 and 20"})
+                payload["source_node"] = authenticated_node
+                try:
+                    task = store.create_task(payload, max_attempts=max_attempts)
+                except (TypeError, ValueError) as exc:
+                    return self._send(400, {"error": str(exc)})
+                return self._send(201, task)
             if self.path == "/v1/tasks":
                 payload = data.get("payload")
                 if not isinstance(payload, dict):
