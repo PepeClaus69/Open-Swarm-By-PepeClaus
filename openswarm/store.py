@@ -5,6 +5,7 @@ import json
 import sqlite3
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ class Store:
         return db
 
     def _init_db(self) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS metadata (
@@ -57,7 +58,7 @@ class Store:
                 )
 
     def node_id(self) -> str:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             return db.execute(
                 "SELECT value FROM metadata WHERE key='node_id'"
             ).fetchone()["value"]
@@ -72,7 +73,7 @@ class Store:
 
     def create_task(self, payload: dict[str, Any]) -> dict[str, Any]:
         now, task_id = time.time(), str(uuid.uuid4())
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute(
                 """INSERT INTO tasks(id,payload,status,created_at,updated_at)
                    VALUES(?,?,'queued',?,?)""",
@@ -82,12 +83,12 @@ class Store:
         return self._task(row)
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         return self._task(row) if row else None
 
     def list_tasks(self, limit: int = 100) -> list[dict[str, Any]]:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             rows = db.execute(
                 "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)
             ).fetchall()
@@ -95,7 +96,7 @@ class Store:
 
     def claim_task(self, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
         now = time.time()
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT * FROM tasks
@@ -120,7 +121,7 @@ class Store:
     ) -> dict[str, Any] | None:
         now = time.time()
         status = "failed" if error is not None else "completed"
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             if row is None or row["status"] != "running" or row["claimed_by"] != worker_id:
@@ -136,7 +137,7 @@ class Store:
         return self._task(updated)
 
     def add_peer(self, url: str, name: str) -> None:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             db.execute(
                 "INSERT INTO peers(url,name,added_at) VALUES(?,?,?) "
                 "ON CONFLICT(url) DO UPDATE SET name=excluded.name",
@@ -144,6 +145,6 @@ class Store:
             )
 
     def list_peers(self) -> list[dict[str, Any]]:
-        with self._connect() as db:
+        with closing(self._connect()) as db:
             rows = db.execute("SELECT url,name,added_at FROM peers ORDER BY added_at").fetchall()
         return [dict(row) for row in rows]
