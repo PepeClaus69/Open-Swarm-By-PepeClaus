@@ -333,8 +333,185 @@ class Store:
                 (status, json.dumps(result) if result is not None else None, error, now, task_id),
             )
             updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if row["origin_node"] and row["origin_task_id"]:
+                event_key = "result:" + row["origin_task_id"]
+                event_payload = {
+                    "origin_task_id": row["origin_task_id"],
+                    "remote_task_id": task_id,
+                    "status": status,
+                    "result": result,
+                    "error": error,
+                }
+                db.execute(
+                    """INSERT OR IGNORE INTO federation_outbox(
+                        destination_node,origin_task_id,remote_task_id,idempotency_key,
+                        payload,attempts,next_attempt_at,status,created_at
+                    ) VALUES(?,?,?,?,?,0,?,'pending',?)""",
+                    (
+                        row["origin_node"], row["origin_task_id"], task_id,
+                        event_key, json.dumps(event_payload, allow_nan=False), now, now,
+                    ),
+                )
             db.commit()
         return self._task(updated)
+
+    def create_origin(
+        self, origin_task_id: str, remote_node_id: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        if not isinstance(origin_task_id, str) or not origin_task_id.strip() or len(origin_task_id) > 64:
+            raise ValueError("origin_task_id must be a non-empty string (max 64)")
+        if not isinstance(remote_node_id, str) or not remote_node_id.strip() or len(remote_node_id) > 128:
+            raise ValueError("remote_node_id must be a non-empty string (max 128)")
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
+            raise ValueError("idempotency_key must be a non-empty string (max 128)")
+        now = time.time()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT * FROM federation_origins WHERE idempotency_key=?",
+                (idempotency_key,),
+            ).fetchone()
+            if existing is not None:
+                if existing["remote_node_id"] != remote_node_id:
+                    db.rollback()
+                    raise ValueError("idempotency key is already assigned to a different peer")
+                db.commit()
+                return dict(existing)
+            db.execute(
+                """INSERT INTO federation_origins(
+                    origin_task_id,remote_node_id,idempotency_key,created_at,updated_at
+                ) VALUES(?,?,?,?,?)""",
+                (origin_task_id, remote_node_id, idempotency_key, now, now),
+            )
+            row = db.execute(
+                "SELECT * FROM federation_origins WHERE origin_task_id=?",
+                (origin_task_id,),
+            ).fetchone()
+            db.commit()
+        return dict(row)
+
+    def get_origin(self, origin_task_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT * FROM federation_origins WHERE origin_task_id=?",
+                (origin_task_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        item = dict(row)
+        if item["result"] is not None:
+            item["result"] = json.loads(item["result"])
+        return item
+
+    def update_origin_remote(self, origin_task_id: str, remote_node_id: str, remote_task_id: str) -> bool:
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM federation_origins WHERE origin_task_id=?",
+                (origin_task_id,),
+            ).fetchone()
+            if row is None or row["remote_node_id"] != remote_node_id:
+                db.rollback()
+                return False
+            if row["remote_task_id"] not in (None, remote_task_id):
+                db.rollback()
+                return False
+            db.execute(
+                "UPDATE federation_origins SET remote_task_id=?,updated_at=? WHERE origin_task_id=?",
+                (remote_task_id, time.time(), origin_task_id),
+            )
+            db.commit()
+        return True
+
+    def complete_origin(
+        self, origin_task_id: str, remote_node_id: str, remote_task_id: str,
+        *, result: Any = None, error: str | None = None,
+    ) -> dict[str, Any] | None:
+        now = time.time()
+        status = "failed" if error is not None else "completed"
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM federation_origins WHERE origin_task_id=?",
+                (origin_task_id,),
+            ).fetchone()
+            if (
+                row is None or row["remote_node_id"] != remote_node_id
+                or row["remote_task_id"] not in (None, remote_task_id)
+            ):
+                db.rollback()
+                return None
+            if row["status"] in ("completed", "failed"):
+                db.commit()
+                item = dict(row)
+                if item["result"] is not None:
+                    item["result"] = json.loads(item["result"])
+                return item
+            db.execute(
+                """UPDATE federation_origins SET remote_task_id=?,status=?,result=?,error=?,updated_at=?
+                   WHERE origin_task_id=?""",
+                (
+                    remote_task_id, status,
+                    json.dumps(result, allow_nan=False) if result is not None else None,
+                    error, now, origin_task_id,
+                ),
+            )
+            updated = db.execute(
+                "SELECT * FROM federation_origins WHERE origin_task_id=?",
+                (origin_task_id,),
+            ).fetchone()
+            db.commit()
+        item = dict(updated)
+        if item["result"] is not None:
+            item["result"] = json.loads(item["result"])
+        return item
+
+    def list_due_outbox(self, limit: int = 100) -> list[dict[str, Any]]:
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                """SELECT o.*,p.url AS peer_url
+                   FROM federation_outbox o
+                   JOIN peers p ON p.node_id=o.destination_node
+                   WHERE o.status='pending' AND o.next_attempt_at<=?
+                   ORDER BY o.created_at LIMIT ?""",
+                (time.time(), limit),
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["payload"] = json.loads(item["payload"])
+            items.append(item)
+        return items
+
+    def mark_outbox_delivered(self, outbox_id: int) -> None:
+        with closing(self._connect()) as db:
+            db.execute(
+                "UPDATE federation_outbox SET status='delivered',delivered_at=?,last_error=NULL WHERE id=?",
+                (time.time(), outbox_id),
+            )
+
+    def mark_outbox_retry(self, outbox_id: int, error: str, max_attempts: int = 20) -> None:
+        now = time.time()
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT attempts FROM federation_outbox WHERE id=?",
+                (outbox_id,),
+            ).fetchone()
+            if row is None:
+                return
+            attempts = row["attempts"] + 1
+            if attempts >= max_attempts:
+                db.execute(
+                    "UPDATE federation_outbox SET attempts=?,status='dead',last_error=? WHERE id=?",
+                    (attempts, error[:1000], outbox_id),
+                )
+            else:
+                delay = min(2 ** attempts, 300)
+                db.execute(
+                    """UPDATE federation_outbox SET attempts=?,next_attempt_at=?,last_error=?
+                       WHERE id=?""",
+                    (attempts, now + delay, error[:1000], outbox_id),
+                )
 
     def add_peer(
         self, url: str, name: str, node_id: str | None = None, public_key: str | None = None
