@@ -76,6 +76,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(renewed["id"], task_id)
         self.assertGreaterEqual(renewed["lease_until"], claimed["task"]["lease_until"])
 
+    def test_node_endpoint_exposes_public_identity_and_fingerprint(self):
+        status, identity = self.request("GET", "/v1/node")
+        self.assertEqual(status, 200)
+        self.assertEqual(identity["key_type"], "Ed25519")
+        self.assertEqual(len(identity["fingerprint"]), 64)
+        self.assertEqual(identity["protocol"], "v1")
+
+    def test_peer_registration_pins_remote_public_identity(self):
+        peer_store = Store(Path(self.tmp.name) / "remote.sqlite3")
+        remote = peer_store.node_identity()
+        status, result = self.request(
+            "POST", "/v1/peers",
+            {
+                "url": "https://peer.example", "name": "remote",
+                "node_id": remote["node_id"], "public_key": remote["public_key"],
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(result["peer"]["fingerprint"], remote["fingerprint"])
+
     def test_peer_registration(self):
         status, result = self.request(
             "POST", "/v1/peers", {"url": "http://127.0.0.1:8766", "name": "test-peer"}
