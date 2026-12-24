@@ -46,6 +46,20 @@ def main(argv=None) -> int:
     submit.add_argument("--token")
     submit.add_argument("--to-peer", help="registered peer URL to receive this task")
 
+    claim = sub.add_parser("claim", help="claim the next available task as a worker")
+    claim.add_argument("--worker-id", required=True)
+    claim.add_argument("--lease-seconds", type=int, default=60)
+    claim.add_argument("--url", default="http://127.0.0.1:8765")
+    claim.add_argument("--token")
+
+    finish = sub.add_parser("finish", help="complete or fail a task owned by your worker")
+    finish.add_argument("task_id")
+    finish.add_argument("--worker-id", required=True)
+    finish.add_argument("--result", help="JSON result value")
+    finish.add_argument("--error", help="failure description")
+    finish.add_argument("--url", default="http://127.0.0.1:8765")
+    finish.add_argument("--token")
+
     peer = sub.add_parser("peer-add", help="register a trusted peer on this node")
     peer.add_argument("peer_url")
     peer.add_argument("--name")
@@ -84,10 +98,20 @@ def main(argv=None) -> int:
                 target = NodeClient(peer_url, args.token or os.environ.get("OPENSWARM_TOKEN"))
             task = target.submit({"description": args.description, "source_node": source_node})
             print(json.dumps(task, indent=2))
+        elif args.command == "claim":
+            print(json.dumps(client.claim(args.worker_id, args.lease_seconds), indent=2))
+        elif args.command == "finish":
+            if args.error is not None and args.result is not None:
+                raise NodeError("choose either --result or --error, not both")
+            result = json.loads(args.result) if args.result is not None else None
+            print(json.dumps(
+                client.finish(args.task_id, args.worker_id, result=result, error=args.error),
+                indent=2,
+            ))
         elif args.command == "peer-add":
             print(json.dumps(client.add_peer(args.peer_url, args.name), indent=2))
         return 0
-    except (NodeError, ValueError) as exc:
+    except (NodeError, ValueError, json.JSONDecodeError) as exc:
         print(f"OPEN-SWARM: {exc}", file=sys.stderr)
         return 2
 
