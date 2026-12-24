@@ -107,7 +107,7 @@ class StoreTests(unittest.TestCase):
         upgraded = Store(legacy_path)
         with sqlite3.connect(legacy_path) as db:
             names = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
-        self.assertTrue({"attempts", "max_attempts", "available_at"}.issubset(names))
+        self.assertTrue({"attempts", "max_attempts", "available_at", "origin_node", "idempotency_key"}.issubset(names))
         self.assertTrue(upgraded.node_id())
         peer_names = {row[1] for row in sqlite3.connect(legacy_path).execute("PRAGMA table_info(peers)")}
         self.assertTrue({"node_id", "public_key", "fingerprint"}.issubset(peer_names))
@@ -136,6 +136,20 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(self.store.accept_peer_nonce("node-a", "nonce-1", 1000.0))
         self.assertFalse(self.store.accept_peer_nonce("node-a", "nonce-1", 1001.0))
         self.assertTrue(self.store.accept_peer_nonce("node-b", "nonce-1", 1001.0))
+
+    def test_federated_idempotency_key_returns_existing_task(self):
+        first = self.store.create_task(
+            {"value": "original"}, origin_node="node-a", idempotency_key="delivery-1"
+        )
+        duplicate = self.store.create_task(
+            {"value": "retry"}, origin_node="node-a", idempotency_key="delivery-1"
+        )
+        other_origin = self.store.create_task(
+            {"value": "separate"}, origin_node="node-b", idempotency_key="delivery-1"
+        )
+        self.assertEqual(first["id"], duplicate["id"])
+        self.assertEqual(duplicate["payload"], {"value": "original"})
+        self.assertNotEqual(first["id"], other_origin["id"])
 
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
