@@ -109,7 +109,12 @@ class ApiTests(unittest.TestCase):
             node_id=remote_identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
         )
-        task = signed_client.submit_federated({"description": "signed remote work"})
+        origin = self.store.create_origin("origin-api-1", remote_identity["node_id"], "api-accept")
+        task = signed_client.submit_federated(
+            {"description": "signed remote work"},
+            idempotency_key="api-accept",
+            origin_task_id=origin["origin_task_id"],
+        )
         self.assertEqual(task["status"], "queued")
         self.assertEqual(task["payload"]["source_node"], remote_identity["node_id"])
 
@@ -124,11 +129,16 @@ class ApiTests(unittest.TestCase):
             self.base, node_id=identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
         )
+        origin = self.store.create_origin(
+            "origin-idempotent", identity["node_id"], "stable-delivery-001"
+        )
         first = client.submit_federated(
-            {"description": "deliver once"}, idempotency_key="stable-delivery-001"
+            {"description": "deliver once"}, idempotency_key="stable-delivery-001",
+            origin_task_id=origin["origin_task_id"],
         )
         duplicate = client.submit_federated(
-            {"description": "deliver once"}, idempotency_key="stable-delivery-001"
+            {"description": "deliver once"}, idempotency_key="stable-delivery-001",
+            origin_task_id=origin["origin_task_id"],
         )
         self.assertEqual(first["id"], duplicate["id"])
         self.assertEqual(len(self.store.list_tasks()), 1)
@@ -144,11 +154,20 @@ class ApiTests(unittest.TestCase):
             self.base, node_id=identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
         )
+        origin = self.store.create_origin(
+            "origin-replay", identity["node_id"], "replay-key"
+        )
         with patch("openswarm.client.secrets.token_hex", return_value="a" * 32):
-            first = client.submit_federated({"description": "first delivery"})
+            first = client.submit_federated(
+                {"description": "first delivery"}, idempotency_key="replay-key",
+                origin_task_id=origin["origin_task_id"],
+            )
             self.assertEqual(first["status"], "queued")
             with self.assertRaises(NodeError):
-                client.submit_federated({"description": "first delivery"})
+                client.submit_federated(
+                    {"description": "first delivery"}, idempotency_key="replay-key",
+                    origin_task_id=origin["origin_task_id"],
+                )
 
     def test_signed_federation_rejects_unknown_or_wrong_signing_key(self):
         remote_store = Store(Path(self.tmp.name) / "remote.sqlite3")
@@ -158,8 +177,14 @@ class ApiTests(unittest.TestCase):
             node_id=remote_identity["node_id"],
             signing_key=remote_store.private_key_bytes(),
         )
+        unknown_origin = self.store.create_origin(
+            "origin-untrusted", remote_identity["node_id"], "untrusted-key"
+        )
         with self.assertRaises(NodeError):
-            unknown.submit_federated({"description": "untrusted"})
+            unknown.submit_federated(
+                {"description": "untrusted"}, idempotency_key="untrusted-key",
+                origin_task_id=unknown_origin["origin_task_id"],
+            )
 
         self.store.add_peer(
             "https://remote.example", "remote",
@@ -171,8 +196,14 @@ class ApiTests(unittest.TestCase):
             node_id=remote_identity["node_id"],
             signing_key=impostor.private_key_bytes(),
         )
+        forged_origin = self.store.create_origin(
+            "origin-forged", remote_identity["node_id"], "forged-key"
+        )
         with self.assertRaises(NodeError):
-            forged.submit_federated({"description": "forged"})
+            forged.submit_federated(
+                {"description": "forged"}, idempotency_key="forged-key",
+                origin_task_id=forged_origin["origin_task_id"],
+            )
 
     def test_peer_registration(self):
         status, result = self.request(
