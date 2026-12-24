@@ -60,9 +60,11 @@ def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
 
 
 def request_signing_bytes(
-    method: str, path: str, timestamp: str, nonce: str, body: bytes
+    method: str, path: str, audience: str, timestamp: str, nonce: str, body: bytes
 ) -> bytes:
-    """Canonical bytes for HTTP peer-request signatures."""
+    """Canonical bytes bind a signed request to one receiving node."""
     digest = hashlib.sha256(body).hexdigest()
-    canonical = "\n".join((method.upper(), path, timestamp, nonce, digest))
+    canonical = "\n".join(
+        (method.upper(), path, audience, timestamp, nonce, digest)
+    )
     return canonical.encode("utf-8")
