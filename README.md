@@ -108,6 +108,7 @@ python -m openswarm status --url http://127.0.0.1:8766
 python -m openswarm peer-add http://127.0.0.1:8766 --url http://127.0.0.1:8765 --expected-fingerprint NODE_B_FINGERPRINT
 python -m openswarm peer-add http://127.0.0.1:8765 --url http://127.0.0.1:8766 --expected-fingerprint NODE_A_FINGERPRINT
 python -m openswarm peers --url http://127.0.0.1:8765
+python -m openswarm origins --data-dir ./.openswarm
 ```
 
 Forward a task to the trusted peer. Supply a stable idempotency key if you may need to retry the same submission:
@@ -146,7 +147,7 @@ The published port is bound to host loopback by default. For remote access, use 
 
 ## Architecture and replication model
 
-Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node, and automatic origin-result return, global scheduling, and exactly-once execution are not implemented yet. Design adapters to be idempotent because expired leases can lead to re-execution. A task defaults to three total claims; submitters may set `max_attempts` from 1 to 20. If a worker lease expires, another worker may reclaim the task until the attempt limit is reached. Once exhausted, the task is marked `failed` with an explicit lease-exhaustion error. A worker whose lease has expired cannot renew or finish the task, even if no replacement worker has claimed it yet. Explicit adapter-reported failures remain terminal in this version; automatic delayed retries and a separate dead-letter queue are not implemented.
+Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node. Results are returned to the origin through a signed, durable callback outbox with exponential backoff and a 20-attempt dead-letter limit. This does not provide global scheduling or exactly-once execution. Design adapters to be idempotent because expired leases can lead to re-execution. A task defaults to three total claims; submitters may set `max_attempts` from 1 to 20. If a worker lease expires, another worker may reclaim the task until the attempt limit is reached. Once exhausted, the task is marked `failed` with an explicit lease-exhaustion error. A worker whose lease has expired cannot renew or finish the task, even if no replacement worker has claimed it yet. Explicit adapter-reported task failures remain terminal in this version; worker-task retry scheduling is separate from the result-callback outbox.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust model, guarantees, current limitations, and protocol roadmap.
 
@@ -176,8 +177,10 @@ No network access or external services are needed for the test suite.
 - [x] Worker runtime and pluggable execution adapters
 - [x] Ed25519-signed federated task submission with timestamp and nonce replay protection
 - [x] Per-origin idempotency keys for duplicate-safe federated task acceptance
+- [x] Origin-correlated result callbacks through a durable signed outbox
+- [x] Exponential outbox retry, bounded dead-letter state, and local retry commands
 - [ ] Signed authentication for all peer-management and task-control routes; key rotation and revocation
-- [ ] Delayed exponential retry scheduling and operator-managed dead-letter inspection
+- [ ] Durable sender-side task submission outbox and global scheduling
 - [ ] Protocol version negotiation and compatibility tests
 - [ ] Encrypted peer transport and deployment hardening
 
