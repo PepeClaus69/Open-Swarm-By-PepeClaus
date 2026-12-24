@@ -1,6 +1,6 @@
 # OPEN-SWARM by PepeClaus
 
-**Release 02 · An open-source foundation for independent agent nodes and peer-to-peer task coordination.**
+**Development milestone 02 · An open-source foundation for independent agent nodes and peer-to-peer task coordination.**
 
 OPEN-SWARM is a small, inspectable Python framework for running independent nodes, exchanging tasks over HTTP, and coordinating work without requiring a centralized SaaS platform or a paid AI provider.
 
@@ -119,7 +119,7 @@ python -m openswarm submit "Run the second-node demo" --to-peer http://127.0.0.1
 ## Security
 
 - The server binds to loopback by default in the CLI example.
-- Set `OPENSWARM_TOKEN` to require bearer authentication for write operations and peer/task data access. For the current MVP, nodes that communicate with one another must use the same shared token.
+- Set `OPENSWARM_TOKEN` to require bearer authentication for write operations and peer/task data access. Each node may use its own token. Signed federation submissions authenticate with pinned Ed25519 keys and do not require a shared bearer token.
 - Keep peer URLs operator-managed. Do not register unknown peers.
 - Do not expose an unauthenticated node to the public internet.
 - Use a reverse proxy with HTTPS, firewall rules, and a strong token for remote deployments.
@@ -131,7 +131,7 @@ Example protected node:
 OPENSWARM_TOKEN="replace-with-a-long-random-secret" python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
 ```
 
-Then pass the same token to CLI commands using `--token`. When forwarding between protected nodes, configure the same shared `OPENSWARM_TOKEN` on both nodes.
+Pass the local node token with `--token`. During peer enrollment, pass the remote node's token with `--peer-token`. Once both public keys are pinned, signed task forwarding does not require a shared bearer token.
 
 ## Deployment
 
