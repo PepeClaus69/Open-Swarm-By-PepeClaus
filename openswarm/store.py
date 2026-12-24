@@ -113,6 +113,7 @@ class Store:
                 if column not in task_columns:
                     db.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_origin_idempotency ON tasks(origin_node,idempotency_key) WHERE idempotency_key IS NOT NULL")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_origin_task ON tasks(origin_node,origin_task_id) WHERE origin_task_id IS NOT NULL")
             peer_columns = {row["name"] for row in db.execute("PRAGMA table_info(peers)")}
             for column in ("node_id", "public_key", "fingerprint"):
                 if column not in peer_columns:
@@ -234,6 +235,14 @@ class Store:
                 if existing is not None:
                     db.commit()
                     return self._task(existing)
+            if origin_task_id is not None:
+                existing_origin = db.execute(
+                    "SELECT * FROM tasks WHERE origin_node=? AND origin_task_id=?",
+                    (origin_node, origin_task_id),
+                ).fetchone()
+                if existing_origin is not None:
+                    db.rollback()
+                    raise ValueError("origin_task_id is already assigned to another task")
             db.execute(
                 """INSERT INTO tasks(
                     id,payload,status,created_at,updated_at,max_attempts,available_at,
@@ -373,11 +382,21 @@ class Store:
                 (idempotency_key,),
             ).fetchone()
             if existing is not None:
-                if existing["remote_node_id"] != remote_node_id:
+                if (
+                    existing["remote_node_id"] != remote_node_id
+                    or existing["origin_task_id"] != origin_task_id
+                ):
                     db.rollback()
-                    raise ValueError("idempotency key is already assigned to a different peer")
+                    raise ValueError("idempotency key is already assigned to a different origin or peer")
                 db.commit()
                 return dict(existing)
+            existing_id = db.execute(
+                "SELECT * FROM federation_origins WHERE origin_task_id=?",
+                (origin_task_id,),
+            ).fetchone()
+            if existing_id is not None:
+                db.rollback()
+                raise ValueError("origin_task_id is already assigned to a different delivery")
             db.execute(
                 """INSERT INTO federation_origins(
                     origin_task_id,remote_node_id,idempotency_key,created_at,updated_at
