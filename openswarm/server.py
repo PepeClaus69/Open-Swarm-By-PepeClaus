@@ -7,10 +7,12 @@ import os
 import re
 import secrets
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 from . import PROTOCOL_VERSION, __version__
+from .dispatcher import OutboxDispatcher
 from .identity import decode_key, request_signing_bytes, verify
 from .store import Store
 
@@ -247,6 +249,15 @@ def serve(data_dir: str, host: str = "127.0.0.1", port: int = 8765) -> None:
             raise ValueError("refusing non-loopback bind without OPENSWARM_TOKEN")
     store = Store(os.path.join(data_dir, "openswarm.sqlite3"))
     httpd = ThreadingHTTPServer((host, port), make_handler(store, token))
+    stop_dispatcher = threading.Event()
+    dispatcher = OutboxDispatcher(store)
+    dispatcher_thread = threading.Thread(
+        target=dispatcher.run_forever,
+        args=(stop_dispatcher,),
+        name="openswarm-outbox",
+        daemon=True,
+    )
+    dispatcher_thread.start()
     print(f"OPEN-SWARM node {store.node_id()} listening on http://{host}:{port}")
     if token:
         print("Bearer-token authentication is enabled.")
@@ -255,4 +266,6 @@ def serve(data_dir: str, host: str = "127.0.0.1", port: int = 8765) -> None:
     except KeyboardInterrupt:
         print("\nShutting down OPEN-SWARM node...")
     finally:
+        stop_dispatcher.set()
+        dispatcher_thread.join(timeout=5)
         httpd.server_close()
