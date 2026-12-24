@@ -17,7 +17,7 @@ def decode_key(value: str) -> bytes:
     if not isinstance(value, str) or not value:
         raise ValueError("key must be a non-empty base64url string")
     try:
-        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        raw = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
     except Exception as exc:
         raise ValueError("key is not valid base64url") from exc
     return raw
