@@ -239,7 +239,7 @@ class Store:
                             or existing["origin_task_id"] != origin_task_id):
                         db.rollback()
                         raise ValueError(
-                            "idempotency_key was already used with different task parameters"
+                            "idempotency_key was already used with a different payload or task parameters"
                         )
                     db.commit()
                     return self._task(existing)
