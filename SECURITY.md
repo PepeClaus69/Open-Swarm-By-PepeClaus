@@ -1,0 +1,21 @@
+# Security Policy
+
+## Current status
+
+OPEN-SWARM is an early MVP and is not yet recommended for exposure to the public internet. The initial protocol is intentionally small and has not undergone an independent security audit.
+
+## Safe deployment
+
+- Bind to loopback unless remote access is intentional.
+- Set a strong `OPENSWARM_TOKEN` for any shared environment.
+- Use HTTPS through a trusted reverse proxy for remote traffic.
+- Restrict network access with firewall rules or a private overlay network.
+- Register only peers you explicitly trust.
+- Do not let untrusted task payloads execute shell commands or code.
+- Keep node data directories private and backed up.
+
+## Reporting a vulnerability
+
+Please do not publish exploitable details in a public issue. Contact the repository maintainer privately through GitHub's security advisory feature. Include affected versions, impact, and a minimal reproduction where possible.
+
+We will acknowledge reports and work toward a fix before public disclosure.
