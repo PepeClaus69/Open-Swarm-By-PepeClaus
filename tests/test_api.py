@@ -1,0 +1,64 @@
+import json
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from openswarm.server import make_handler
+from openswarm.store import Store
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        store = Store(Path(self.tmp.name) / "node.sqlite3")
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store, "test-secret"))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, auth=True):
+        headers = {}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        if auth:
+            headers["Authorization"] = "Bearer test-secret"
+        req = Request(self.base + path, data=data, headers=headers, method=method)
+        with urlopen(req, timeout=3) as response:
+            return response.status, json.loads(response.read())
+
+    def test_health_is_public_and_reports_protocol(self):
+        status, result = self.request("GET", "/health", auth=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["protocol"], "v1")
+
+    def test_private_routes_require_token(self):
+        with self.assertRaises(HTTPError) as raised:
+            self.request("GET", "/v1/node", auth=False)
+        self.assertEqual(raised.exception.code, 401)
+
+    def test_submit_and_claim(self):
+        status, task = self.request("POST", "/v1/tasks", {"payload": {"description": "demo"}})
+        self.assertEqual(status, 201)
+        _, claimed = self.request("POST", "/v1/tasks/claim", {"worker_id": "test-worker"})
+        self.assertEqual(claimed["task"]["id"], task["id"])
+
+    def test_invalid_payload_is_rejected(self):
+        with self.assertRaises(HTTPError) as raised:
+            self.request("POST", "/v1/tasks", {"payload": "not-an-object"})
+        self.assertEqual(raised.exception.code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
