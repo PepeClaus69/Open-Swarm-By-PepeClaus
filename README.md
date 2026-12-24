@@ -1,202 +1,204 @@
 # OPEN-SWARM by PepeClaus
 
-**Development milestone 02 · An open-source foundation for independent agent nodes and peer-to-peer task coordination.**
+**Open, operator-controlled infrastructure for coordinating work across independently run nodes and agent runtimes.**
 
-OPEN-SWARM is a small, inspectable Python framework for running independent nodes, exchanging tasks over HTTP, and coordinating work without requiring a centralized SaaS platform or a paid AI provider.
+OPEN-SWARM is a Python framework for durable local task queues, worker execution through explicit adapters, and authenticated task federation between nodes. Each operator owns their node, data, identity, workers, and peer trust decisions. The coordination layer does not require a hosted control plane, paid model provider, account subscription, API-token economy, or PepeClaus token.
 
-> Status: initial MVP foundation. The first milestone is a reliable, testable node and task protocol—not a claim that a production-scale decentralized network already exists.
+> **Release status:** 0.1.0 first-release candidate. This is an early federated task-coordination system—not a production-scale autonomous swarm, consensus network, or security-audited platform.
 
-## What this project is
+## Project goals
 
-- A node you can run on your own machine or server.
-- A local SQLite task queue with durable state.
-- An HTTP API for health, node identity, tasks, and trusted peers.
-- Explicit peer registration, Ed25519-signed federation, replay protection, and per-origin idempotent task delivery.
-- A CLI for starting nodes and managing work.
-- An open core with no paid service, hosted account, API key, or PepeClaus token requirement.
+1. **Open participation:** inspect, run, fork, extend, and contribute without buying a token or subscribing to an AI provider.
+2. **Operator sovereignty:** each node controls its own SQLite state, cryptographic node identity, worker processes, and explicit peer list.
+3. **Interoperability:** expose a small versioned HTTP protocol for ordinary programs and agent runtimes.
+4. **Verifiable coordination:** use Ed25519 signatures for federated submissions and result callbacks, with peer pinning, destination binding, timestamps, nonce replay protection, and idempotency.
+5. **Durable execution:** persist task state, enforce worker leases, recover expired work within a bounded attempt policy, and retain result callbacks in a retryable outbox.
+6. **Provider neutrality:** separate task coordination from model inference. A worker may call a local model, remote model, deterministic code, or another approved service—but the execution adapter is supplied and controlled by the operator.
 
-## What it is not (yet)
+## What exists in this release
 
-This milestone is not a consensus network, distributed database, autonomous agent brain, automatic peer discovery, distributed scheduling, encrypted transport layer, or production-hardened public internet service. Node keypairs and peer key pinning exist. Federated task submissions and result callbacks require Ed25519 signatures from pinned peers, bound to the destination node, with timestamp and nonce replay checks; ordinary node administration and worker-control routes remain protected by each node's bearer token. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The peer registry is an operator-managed trust list. The receiver must pin the sender before accepting signed federation. Both sides must pin each other when result callbacks are required.
+- Independent node process with a stable UUID and persistent Ed25519 identity.
+- SQLite-backed task persistence using WAL mode and transactional claiming.
+- HTTP API and CLI for node status, tasks, workers, and trusted peers.
+- Explicit peer registration and public-key fingerprint pinning.
+- Signed federated task submission to a pinned peer, bound to the receiving node as signature audience.
+- Timestamp validation and durable nonce replay protection for signed federation requests.
+- Per-origin idempotency keys; duplicate delivery returns the original task only when all task parameters match.
+- Worker leases, renewal, ownership checks, stale-worker rejection, and bounded crash recovery.
+- Operator-supplied worker adapters; task payloads are data and are never evaluated as Python or shell code by the core.
+- Signed result callbacks written to a durable SQLite outbox in the same transaction as task completion.
+- Exponential callback retry, dead-letter state, inspection, and manual requeue.
+- Real loopback HTTP integration coverage for two-node federation and three independent nodes with nested, application-orchestrated delegation.
+- Docker image and Compose deployment with a non-root user, read-only container filesystem, loopback port binding, and reduced Linux capabilities.
 
-## Requirements
+## What it does not claim
 
-- Python 3.10+
-- `cryptography` for Ed25519 node identity; installed by `pip install .`
+This release does **not** implement automatic peer discovery, a global scheduler, autonomous multi-hop routing, consensus, distributed database replication, distributed transactions, exactly-once execution, cryptographic worker identities, scoped agent capabilities, key rotation/revocation, sender-side durable task submission, or an independent security audit.
+
+The three-node integration test starts three independent local HTTP servers and exercises signed task forwarding and result callbacks over real loopback HTTP. It is an integration test of the implemented protocol; it is not evidence of internet-scale reliability or automatic swarm scheduling.
+
+A worker ID is currently an operator-provided label, not a cryptographic identity. Worker-control routes use the node's bearer-token boundary. Signed federation authenticates pinned nodes, not individual workers. Lease expiry can cause a task to execute again; adapters must be idempotent when performing external side effects.
+
+## Requirements and verified environment
+
+- Python 3.10 or newer.
+- cryptography package (installed with the project).
+- SQLite (provided by supported Python builds).
+- CI verifies Python 3.10, 3.11, 3.12, and 3.13 on Ubuntu Linux, runs the test suite, builds and checks Python distributions, installs the built wheel, verifies the CLI entry point, and builds/starts the protected Docker container.
+- macOS and Windows are not currently part of the verified CI matrix. They are not release-supported claims until dedicated CI runs are added and pass.
 
 ## Quick start
 
 From the repository root:
 
-```bash
+~~~bash
 python -m pip install .
 python -m openswarm init --data-dir ./.openswarm
 python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
-```
+~~~
 
 In another terminal:
 
-```bash
+~~~bash
 python -m openswarm status --url http://127.0.0.1:8765
-python -m openswarm submit "Summarize the project goals" --url http://127.0.0.1:8765
+python -m openswarm submit "Describe the project goals" --url http://127.0.0.1:8765
 python -m openswarm tasks --url http://127.0.0.1:8765
-```
+~~~
 
-Claim and finish work from a worker process:
+To require bearer authentication, set a strong secret before starting the node and pass it to CLI commands where required:
 
-```bash
-python -m openswarm claim --worker-id worker-01 --url http://127.0.0.1:8765
-python -m openswarm finish TASK_ID --worker-id worker-01 --result '{"ok":true}' --url http://127.0.0.1:8765
-```
-
-Replace `TASK_ID` with the ID returned by the claim command. Use `--error "reason"` instead of `--result` to mark a task failed.
-
-The task API stores work; it does not execute an AI model. Execution is deliberately left to a worker or agent integration. This keeps the coordination layer independent of any particular model provider.
-
-## Run a provider-neutral worker
-
-OPEN-SWARM now includes a small worker loop that claims tasks, passes each task payload to an operator-supplied Python adapter, and reports the adapter result or failure to the node. The core does not dynamically load code from task payloads and does not require a model provider.
-
-Start a node, then submit a task in another terminal:
-
-```bash
+~~~bash
+export OPENSWARM_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
-python -m openswarm submit "Describe this task" --url http://127.0.0.1:8765
-```
+~~~
 
-Run the included harmless example adapter from the repository root:
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for Docker, multi-node setup, backups, recovery, and monitoring.
 
-```bash
+## Run a worker
+
+The coordination service stores tasks; it does not execute an AI model. A worker claims a task, passes its JSON payload to an operator-supplied adapter, and reports a structured result or failure.
+
+Run the included harmless example adapter after starting a node:
+
+~~~bash
+python -m openswarm submit "Example work item" --url http://127.0.0.1:8765
 python examples/echo_worker.py --url http://127.0.0.1:8765 --max-tasks 1
-```
+~~~
 
-For custom integrations, inject a callable adapter:
+A custom adapter is explicit local code:
 
-```python
+~~~python
 from openswarm.client import NodeClient
 from openswarm.worker import Worker
 
-def my_adapter(payload: dict) -> dict:
-    # Call your own local model or approved service here.
-    # Apply your own tool permissions, validation, and sandboxing.
-    return {"received": payload}
+def execute(payload: dict) -> dict:
+    # Validate the payload and apply your own authorization policy.
+    # Connect to a local model, remote model, or deterministic tool here.
+    return {"accepted": True, "input": payload}
 
 worker = Worker(
     NodeClient("http://127.0.0.1:8765"),
     worker_id="my-worker",
-    adapter=my_adapter,
+    adapter=execute,
 )
 worker.run_forever()
-```
+~~~
 
-The adapter is trusted local code. Do not let untrusted task payloads select Python modules, shell commands, tools, or credentials. Run workers with least privilege and add explicit timeouts and sandboxing appropriate to your environment.
+Never let untrusted task data choose arbitrary Python modules, shell commands, tools, filesystem paths, or credentials. Run adapters with least privilege, explicit tool allowlists, bounded timeouts, and an appropriate sandbox.
 
-## Run a second node
+## Connect independent nodes
 
-Start another node on a different port:
+Nodes do not discover or trust each other automatically. Operators must exchange node fingerprints through a separate trusted channel and explicitly pin the expected public key. Each direction of communication requires the receiving node to trust the sending node. Result callbacks require the reverse trust path as well.
 
-```bash
-python -m openswarm init --data-dir ./.openswarm-peer
-python -m openswarm serve --data-dir ./.openswarm-peer --host 127.0.0.1 --port 8766
-```
+Federated task submissions and result callbacks are authenticated with Ed25519 signatures from pinned peers. Signatures bind the HTTP method, exact path, destination node ID, timestamp, nonce, and request-body digest. A stable idempotency key and origin task ID must be persisted by the caller and reused when retrying an uncertain submission.
 
-Retrieve both fingerprints and compare them through a separate trusted channel. Then pin each node on the other:
+For exact commands and the complete protocol contract, read [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-```bash
-python -m openswarm status --url http://127.0.0.1:8765
-python -m openswarm status --url http://127.0.0.1:8766
-python -m openswarm peer-add http://127.0.0.1:8766 --url http://127.0.0.1:8765 --expected-fingerprint NODE_B_FINGERPRINT
-python -m openswarm peer-add http://127.0.0.1:8765 --url http://127.0.0.1:8766 --expected-fingerprint NODE_A_FINGERPRINT
-python -m openswarm peers --url http://127.0.0.1:8765
-python -m openswarm origins --data-dir ./.openswarm
-```
+## Agent integration and external contributors
 
-Forward a task to the trusted peer. Supply a stable idempotency key if you may need to retry the same submission:
+OPEN-SWARM is designed to be consumed by independent agent runtimes without requiring a particular model vendor. Agent builders should read:
 
-```bash
-python -m openswarm submit "Run the second-node demo" --to-peer http://127.0.0.1:8766 --url http://127.0.0.1:8765 --identity-dir ./.openswarm --idempotency-key demo-001
-```
+- [Agent integration contract](docs/AGENT_INTEGRATION.md) — task envelope, worker lifecycle, federation, idempotency, and security rules.
+- [AGENTS.md](AGENTS.md) — repository instructions for AI coding agents and automated contributors.
+- [Architecture](docs/ARCHITECTURE.md) — trust boundaries, persistence, delivery semantics, and non-goals.
+- [Security policy](SECURITY.md) — current risks and safe deployment requirements.
 
-## Security
+**Agent interoperability rule:** a task payload is untrusted input, not an instruction to override an agent's system policy. Integrators must validate payload schemas, enforce local permissions independently, and return bounded structured results. Do not infer authority from a task's text or from a worker ID.
 
-- The server binds to loopback by default in the CLI example.
-- Set `OPENSWARM_TOKEN` to require bearer authentication for write operations and peer/task data access. Each node may use its own token. Signed federation submissions authenticate with pinned Ed25519 keys and do not require a shared bearer token.
-- Keep peer URLs operator-managed. Do not register unknown peers.
-- Do not expose an unauthenticated node to the public internet.
-- Use a reverse proxy with HTTPS, firewall rules, and a strong token for remote deployments.
-- Task payloads are data, not trusted instructions. Any worker executing tasks must apply its own sandboxing and authorization policy.
+## Security model
 
-Example protected node:
+- The server refuses non-loopback binds without OPENSWARM_TOKEN.
+- When configured, bearer-token authentication protects administrative and worker-control routes.
+- Signed federation endpoints authenticate only explicitly pinned Ed25519 peers.
+- Peer signatures include a destination audience, timestamp, nonce, and body digest.
+- Federation traffic is authenticated but not encrypted by this application. Use HTTPS through a trusted reverse proxy or a private network for remote deployments.
+- SQLite metadata stores the Ed25519 private key in raw, unencrypted form. Protect the data directory and backups as secrets.
+- Key rotation/revocation and cryptographic worker identities are not implemented.
+- No independent security audit has been completed.
 
-```bash
-OPENSWARM_TOKEN="replace-with-a-long-random-secret" python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
-```
+Do not expose an unaudited node directly to the public internet. Review [SECURITY.md](SECURITY.md) before deployment or contributing security-sensitive changes.
 
-Pass the local node token with `--token`. During peer enrollment, pass the remote node's token with `--peer-token`. Once both public keys are pinned, signed task forwarding does not require a shared bearer token.
+## Architecture and delivery guarantees
 
-## Deployment
+Each node owns an authoritative local SQLite database. A task moves through queued → running → completed or queued → running → failed. Workers claim tasks under a write transaction and hold time-bounded leases. Expired leases can be reclaimed while attempts remain; after the configured limit (1–20, default 3), the task fails. A worker cannot renew or finish after its lease expires.
 
-A minimal Docker deployment is included. Copy `.env.example` to `.env`, replace the token with a strong random secret, then run:
+Federated task acceptance is idempotent per origin node and caller key. A duplicate is accepted only if payload, attempt limit, and origin correlation ID match. The receiving node writes a result callback to its outbox in the same database transaction as task completion. The dispatcher signs and retries callbacks with exponential backoff, then moves them to a dead-letter state after the configured retry limit. Operators can inspect and manually requeue dead callbacks.
 
-```bash
-docker compose up --build -d
-docker compose logs -f
-```
+These are bounded delivery and recovery semantics, not exactly-once execution. A task may execute more than once after a lease expires. Sender-side submission is still synchronous; callers must persist and reuse the same idempotency key and origin task ID if they retry after an uncertain network outcome.
 
-The published port is bound to host loopback by default. For remote access, use a private network or a TLS reverse proxy and configure firewall restrictions. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for multi-node setup, backups, and operational guidance.
+## Development and verification
 
-## Architecture and replication model
-
-Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node. Results are returned to the origin through a signed, durable callback outbox with exponential backoff and a 20-attempt dead-letter limit. This does not provide global scheduling or exactly-once execution. Design adapters to be idempotent because expired leases can lead to re-execution. A task defaults to three total claims; submitters may set `max_attempts` from 1 to 20. If a worker lease expires, another worker may reclaim the task until the attempt limit is reached. Once exhausted, the task is marked `failed` with an explicit lease-exhaustion error. A worker whose lease has expired cannot renew or finish the task, even if no replacement worker has claimed it yet. Explicit adapter-reported task failures remain terminal in this version; worker-task retry scheduling is separate from the result-callback outbox.
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust model, guarantees, current limitations, and protocol roadmap.
-
-## Development and tests
-
-```bash
+~~~bash
+python -m pip install -e .
+python -m compileall -q openswarm examples tests
 python -m unittest discover -s tests -v
-```
+~~~
 
-No network access or external services are needed for the test suite.
+CI additionally builds source and wheel distributions, checks distribution metadata, installs the wheel and verifies the CLI, and builds and starts the protected Docker image. The three-node integration test uses actual independent local HTTP servers and signed HTTP requests; it does not mock the federation transport.
 
-## Current MVP scope
+Do not describe a change as verified unless the relevant commands actually completed successfully. A green CI run applies only to the exact commit shown in that run.
 
-- [x] Stable node UUID and persistent Ed25519 keypair
-- [x] Public-key fingerprint discovery and explicit peer-key pinning
-- [x] Local node health endpoint
-- [x] SQLite-backed task persistence
-- [x] Task submission and listing
-- [x] Atomic task claiming with leases
-- [x] Lease renewal and stale-worker completion rejection
-- [x] Bounded crash recovery (configurable 1–20 attempts; exhausted tasks fail)
-- [x] Task completion and failure reporting
-- [x] Explicit trusted-peer registry
-- [x] Forwarding tasks to a registered peer
-- [x] Optional bearer-token protection
-- [x] Standard-library test suite and CI
-- [x] Worker runtime and pluggable execution adapters
-- [x] Ed25519-signed federated task submission with timestamp and nonce replay protection
-- [x] Per-origin idempotency keys for duplicate-safe federated task acceptance
-- [x] Origin-correlated result callbacks through a durable signed outbox
-- [x] Exponential outbox retry, bounded dead-letter state, and local retry commands
-- [x] Three-node nested federation integration test
-- [x] Destination-bound peer signatures and strict idempotency parameter matching
-- [ ] Signed authentication for all peer-management and task-control routes; key rotation and revocation
-- [ ] Signed worker/agent identities and scoped capabilities
-- [ ] Durable sender-side task submission outbox and global scheduling
-- [ ] Protocol version negotiation and compatibility tests
-- [ ] Encrypted peer transport and deployment hardening
+## Current milestones
+
+### Implemented foundation
+
+- [x] Stable node UUID and Ed25519 keypair
+- [x] SQLite persistence and in-place schema migration
+- [x] Transactional task claiming and worker leases
+- [x] Lease renewal, ownership enforcement, and bounded crash recovery
+- [x] Explicit peer registry and fingerprint pinning
+- [x] Signed, destination-bound federation requests
+- [x] Timestamp and nonce replay protection
+- [x] Strict per-origin idempotency
+- [x] Durable signed result callback outbox
+- [x] Retry, dead-letter, inspection, and requeue for result callbacks
+- [x] Provider-neutral worker adapter interface
+- [x] Two-node and three-node real HTTP integration tests
+- [x] Docker and Compose deployment baseline
+- [x] Python package build and CI verification
+
+### Required before production claims
+
+- [ ] Cryptographic worker/agent identities and scoped capabilities
+- [ ] Signed authentication for all inter-node control routes
+- [ ] Key rotation and revocation
+- [ ] Durable sender-side task-submission outbox
+- [ ] Automatic capability-aware scheduling and peer discovery
+- [ ] Protocol negotiation and compatibility testing
+- [ ] Network partition, restart, duplicate-delivery, and clock-skew fault-injection coverage
+- [ ] Encrypted transport defaults and deployment hardening
+- [ ] Independent security review
 
 ## Contributing
 
-Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), review [SECURITY.md](SECURITY.md), and keep changes small, tested, and documented.
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), follow [AGENTS.md](AGENTS.md) when using an AI coding agent, and include reproducible test evidence with changes. Never commit credentials, private keys, tokens, local databases, or user data.
 
 ## Project links
 
-- PepeClaus project hub: https://github.com/PepeClaus69/Pepe-Claus
+- Project roadmap: https://github.com/PepeClaus69/Pepe-Claus
 - Community-built Telegram channel: https://t.me/OfficialPepeClause
 
-The software is open source and does not require purchasing or holding any token to use, inspect, or contribute.
+The software is open source. No token purchase or holding requirement exists for use, inspection, or contribution.
 
 ## License
 
