@@ -7,15 +7,15 @@ This document describes the initial coordination protocol. The API is intentiona
 - JSON request and response bodies use UTF-8.
 - The public liveness endpoint is `GET /health`.
 - When `OPENSWARM_TOKEN` is configured, all `/v1/*` routes require `Authorization: Bearer <token>`.
-- The initial MVP uses one shared bearer token for nodes in the same trusted deployment. Per-peer credentials and signed requests are future work.
+- The initial MVP uses one shared bearer token for nodes in the same trusted deployment. Ed25519 identity keys and peer key pinning are now available, but per-request signatures, replay protection, and per-peer credentials are future work.
 - Remote deployments should use HTTPS and network restrictions.
 
-## Endpoints
+## Node identity and peer pinning\n\n`GET /v1/node` returns the stable node UUID, Ed25519 public key (base64url), key type, and SHA-256 fingerprint. `POST /v1/peers` may include both `node_id` and `public_key`; the receiver validates the Ed25519 public-key encoding and stores its fingerprint. Supplying only one identity field is rejected. The CLI `peer-add --expected-fingerprint` compares the observed fingerprint with an independently obtained value before saving the peer. Without that option, the operation is trust-on-first-use.\n\nThe current protocol does not yet sign or verify API requests using these keys. Public-key pinning is identity metadata, not an active authentication guarantee. Bearer-token authentication remains the current API access-control mechanism.\n\n## Endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Public liveness and protocol version |
-| GET | `/v1/node` | Node ID and software/protocol version |
+| GET | `/v1/node` | Node ID, Ed25519 public key, fingerprint, and software/protocol version |
 | GET | `/v1/tasks?limit=100` | List recent tasks (limit 1–500) |
 | GET | `/v1/tasks/{task_id}` | Fetch one task |
 | POST | `/v1/tasks` | Enqueue a task |
