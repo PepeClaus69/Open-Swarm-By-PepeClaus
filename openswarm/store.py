@@ -1,0 +1,149 @@
+"""SQLite persistence for node identity, tasks, and trusted peers."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA busy_timeout=10000")
+        return db
+
+    def _init_db(self) -> None:
+        with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS metadata (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed')),
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    claimed_by TEXT,
+                    lease_until REAL,
+                    result TEXT,
+                    error TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_tasks_status_created
+                    ON tasks(status, created_at);
+                CREATE TABLE IF NOT EXISTS peers (
+                    url TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    added_at REAL NOT NULL
+                );
+            """)
+            row = db.execute("SELECT value FROM metadata WHERE key='node_id'").fetchone()
+            if row is None:
+                db.execute(
+                    "INSERT INTO metadata(key,value) VALUES('node_id',?)",
+                    (str(uuid.uuid4()),),
+                )
+
+    def node_id(self) -> str:
+        with self._connect() as db:
+            return db.execute(
+                "SELECT value FROM metadata WHERE key='node_id'"
+            ).fetchone()["value"]
+
+    @staticmethod
+    def _task(row: sqlite3.Row) -> dict[str, Any]:
+        item = dict(row)
+        item["payload"] = json.loads(item["payload"])
+        if item["result"] is not None:
+            item["result"] = json.loads(item["result"])
+        return item
+
+    def create_task(self, payload: dict[str, Any]) -> dict[str, Any]:
+        now, task_id = time.time(), str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO tasks(id,payload,status,created_at,updated_at)
+                   VALUES(?,?,'queued',?,?)""",
+                (task_id, json.dumps(payload), now, now),
+            )
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return self._task(row)
+
+    def get_task(self, task_id: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return self._task(row) if row else None
+
+    def list_tasks(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._task(row) for row in rows]
+
+    def claim_task(self, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
+        now = time.time()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT * FROM tasks
+                   WHERE status='queued' OR (status='running' AND lease_until < ?)
+                   ORDER BY created_at ASC LIMIT 1""",
+                (now,),
+            ).fetchone()
+            if row is None:
+                db.commit()
+                return None
+            db.execute(
+                """UPDATE tasks SET status='running', claimed_by=?, lease_until=?, updated_at=?
+                   WHERE id=?""",
+                (worker_id, now + lease_seconds, now, row["id"]),
+            )
+            updated = db.execute("SELECT * FROM tasks WHERE id=?", (row["id"],)).fetchone()
+            db.commit()
+        return self._task(updated)
+
+    def finish_task(
+        self, task_id: str, worker_id: str, *, result: Any = None, error: str | None = None
+    ) -> dict[str, Any] | None:
+        now = time.time()
+        status = "failed" if error is not None else "completed"
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if row is None or row["status"] != "running" or row["claimed_by"] != worker_id:
+                db.rollback()
+                return None
+            db.execute(
+                """UPDATE tasks SET status=?, result=?, error=?, lease_until=NULL, updated_at=?
+                   WHERE id=?""",
+                (status, json.dumps(result) if result is not None else None, error, now, task_id),
+            )
+            updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            db.commit()
+        return self._task(updated)
+
+    def add_peer(self, url: str, name: str) -> None:
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO peers(url,name,added_at) VALUES(?,?,?) "
+                "ON CONFLICT(url) DO UPDATE SET name=excluded.name",
+                (url.rstrip("/"), name, time.time()),
+            )
+
+    def list_peers(self) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute("SELECT url,name,added_at FROM peers ORDER BY added_at").fetchall()
+        return [dict(row) for row in rows]
