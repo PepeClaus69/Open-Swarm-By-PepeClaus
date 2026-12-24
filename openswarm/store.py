@@ -54,7 +54,8 @@ class Store:
                     result TEXT,
                     error TEXT,
                     origin_node TEXT,
-                    idempotency_key TEXT
+                    idempotency_key TEXT,
+                    origin_task_id TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_tasks_status_created
                     ON tasks(status, created_at);
@@ -72,6 +73,33 @@ class Store:
                     seen_at REAL NOT NULL,
                     PRIMARY KEY(node_id, nonce)
                 );
+                CREATE TABLE IF NOT EXISTS federation_origins (
+                    origin_task_id TEXT PRIMARY KEY,
+                    remote_node_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    remote_task_id TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','failed')),
+                    result TEXT,
+                    error TEXT,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS federation_outbox (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    destination_node TEXT NOT NULL,
+                    origin_task_id TEXT NOT NULL,
+                    remote_task_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    payload TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    next_attempt_at REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','delivered','dead')),
+                    last_error TEXT,
+                    delivered_at REAL,
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_federation_outbox_due
+                    ON federation_outbox(status,next_attempt_at);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
             if "attempts" not in columns:
@@ -81,7 +109,7 @@ class Store:
             if "available_at" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN available_at REAL NOT NULL DEFAULT 0")
             task_columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
-            for column in ("origin_node", "idempotency_key"):
+            for column in ("origin_node", "idempotency_key", "origin_task_id"):
                 if column not in task_columns:
                     db.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_origin_idempotency ON tasks(origin_node,idempotency_key) WHERE idempotency_key IS NOT NULL")
@@ -172,6 +200,7 @@ class Store:
         *,
         origin_node: str | None = None,
         idempotency_key: str | None = None,
+        origin_task_id: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("payload must be a dictionary")
@@ -187,6 +216,11 @@ class Store:
             or len(origin_node) > 128
         ):
             raise ValueError("origin_node must be a non-empty string (max 128)")
+        if origin_task_id is not None and (
+            not isinstance(origin_task_id, str) or not origin_task_id.strip()
+            or len(origin_task_id) > 64
+        ):
+            raise ValueError("origin_task_id must be a non-empty string (max 64)")
         if idempotency_key is not None and origin_node is None:
             raise ValueError("origin_node is required when idempotency_key is supplied")
         now, task_id = time.time(), str(uuid.uuid4())
@@ -203,11 +237,11 @@ class Store:
             db.execute(
                 """INSERT INTO tasks(
                     id,payload,status,created_at,updated_at,max_attempts,available_at,
-                    origin_node,idempotency_key
-                ) VALUES(?,?,'queued',?,?,?,?,?,?)""",
+                    origin_node,idempotency_key,origin_task_id
+                ) VALUES(?,?,'queued',?,?,?,?,?,?,?)""",
                 (
                     task_id, json.dumps(payload, allow_nan=False), now, now,
-                    max_attempts, now, origin_node, idempotency_key,
+                    max_attempts, now, origin_node, idempotency_key, origin_task_id,
                 ),
             )
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
