@@ -58,7 +58,10 @@ The receiving node owns the forwarded task. The current protocol does not yet au
 - Preserve the database file and its WAL state as a consistent unit.
 - Keep tokens out of source control, logs, issue reports, and task payloads.
 - After restoring a node, verify `status`, `tasks`, and `peers` before reconnecting it.
-- Expired leases may be reclaimed. Design adapters to tolerate duplicate execution.
+- A task defaults to three total claims. API clients may set `max_attempts` from 1 to 20 when submitting work.
+- If a worker lease expires, a different worker may reclaim the task while attempts remain. Once the limit is exhausted, the task is marked `failed` with a lease-exhaustion error.
+- A worker cannot renew or finish after its lease expires. Workers should stop work promptly when renewal fails; external side effects should still use idempotency keys because a lease can expire while an adapter is running.
+- Explicit adapter-reported errors are terminal in this version. Delayed retry scheduling and a separate dead-letter queue are not implemented.
 
 ## Monitoring
 
