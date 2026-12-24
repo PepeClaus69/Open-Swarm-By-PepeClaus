@@ -17,7 +17,7 @@ OPEN-SWARM is a small, inspectable Python framework for running independent node
 
 ## What it is not (yet)
 
-This milestone is not a consensus network, distributed database, autonomous agent brain, signed-request enforcement layer, encrypted transport layer, or production-hardened public internet service. Node keypairs and peer key pinning exist; signatures are not yet required or verified on API requests. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The initial peer registry is an operator-managed trust list.
+This milestone is not a consensus network, distributed database, autonomous agent brain, automatic peer discovery, distributed scheduling, encrypted transport layer, or production-hardened public internet service. Node keypairs and peer key pinning exist. Federated task submissions require an Ed25519 signature from a pinned peer, with timestamp and nonce replay checks; ordinary node administration remains protected by the node's bearer token. Nodes do not automatically trust or discover strangers. Use HTTPS or a private network when crossing untrusted networks. The peer registry is an operator-managed trust list. Both nodes must pin each other before signed task submission is accepted.
 
 ## Requirements
 
@@ -168,7 +168,8 @@ No network access or external services are needed for the test suite.
 - [x] Optional bearer-token protection
 - [x] Standard-library test suite and CI
 - [x] Worker runtime and pluggable execution adapters
-- [ ] Signed request enforcement, replay protection, and key rotation
+- [x] Ed25519-signed federated task submission with timestamp and nonce replay protection
+- [ ] Signed authentication for all peer-management and task-control routes; key rotation and revocation
 - [ ] Delayed exponential retry scheduling and operator-managed dead-letter inspection
 - [ ] Protocol version negotiation and compatibility tests
 - [ ] Encrypted peer transport and deployment hardening
