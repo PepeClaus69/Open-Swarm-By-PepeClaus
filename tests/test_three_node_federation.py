@@ -26,7 +26,7 @@ class ThreeNodeFederationTests(unittest.TestCase):
                 for name, store in stores.items()
             }
             threads = [
-                threading.Thread(server.serve_forever, daemon=True)
+                threading.Thread(target=server.serve_forever, daemon=True)
                 for server in servers.values()
             ]
             for thread in threads:
