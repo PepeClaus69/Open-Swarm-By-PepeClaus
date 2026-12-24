@@ -188,6 +188,23 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(row["attempts"], 0)
         self.assertFalse(self.store.requeue_outbox(999))
 
+    def test_exhausted_remote_lease_emits_failure_callback(self):
+        task = self.store.create_task(
+            {"job": "crash"},
+            max_attempts=1,
+            origin_node="origin-node",
+            idempotency_key="crash-key",
+            origin_task_id="origin-task",
+        )
+        self.store.claim_task("worker-a", 5)
+        with self.store._connect() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        self.assertIsNone(self.store.claim_task("worker-b", 5))
+        outbox = self.store.list_outbox()
+        self.assertEqual(len(outbox), 1)
+        self.assertEqual(outbox[0]["payload"]["status"], "failed")
+        self.assertIn("maximum attempts exhausted", outbox[0]["payload"]["error"])
+
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
