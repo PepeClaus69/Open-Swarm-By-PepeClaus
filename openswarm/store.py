@@ -338,6 +338,7 @@ class Store:
                 event_payload = {
                     "origin_task_id": row["origin_task_id"],
                     "remote_task_id": task_id,
+                    "idempotency_key": event_key,
                     "status": status,
                     "result": result,
                     "error": error,
