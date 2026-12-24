@@ -31,7 +31,7 @@ The compose file binds the published port to host loopback by default. Put a TLS
 
 ## Run two local nodes
 
-Start two terminals with separate data directories and ports. Set the same shared token for this initial trust model:
+Start two terminals with separate data directories and ports. Each node can use a different strong token; signed peer task submissions do not require a shared token. The examples below use the same token only to keep the local demo short:
 
 ```bash
 export OPENSWARM_TOKEN='replace-with-a-long-random-secret'
@@ -43,7 +43,7 @@ export OPENSWARM_TOKEN='replace-with-a-long-random-secret'
 python -m openswarm serve --data-dir ./.node-b --host 127.0.0.1 --port 8766
 ```
 
-Retrieve the second node's identity fingerprint and compare it through a separate trusted channel with the operator who controls node B. Then pin that identity on node A and submit a task:
+Retrieve both node fingerprints and compare them through a separate trusted channel. Pin each identity on the opposite node. If the nodes use different tokens, pass `--token` for the local node and `--peer-token` for the remote identity lookup:
 
 ```bash
 python -m openswarm status --url http://127.0.0.1:8765
