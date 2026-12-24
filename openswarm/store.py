@@ -327,6 +327,9 @@ class Store:
     def finish_task(
         self, task_id: str, worker_id: str, *, result: Any = None, error: str | None = None
     ) -> dict[str, Any] | None:
+        result_json = json.dumps(result, allow_nan=False) if result is not None else None
+        if error is not None and not isinstance(error, str):
+            raise ValueError("error must be a string")
         now = time.time()
         status = "failed" if error is not None else "completed"
         with closing(self._connect()) as db:
@@ -339,7 +342,7 @@ class Store:
             db.execute(
                 """UPDATE tasks SET status=?, result=?, error=?, lease_until=NULL, updated_at=?
                    WHERE id=?""",
-                (status, json.dumps(result) if result is not None else None, error, now, task_id),
+                (status, result_json, error, now, task_id),
             )
             updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
             if row["origin_node"] and row["origin_task_id"]:
