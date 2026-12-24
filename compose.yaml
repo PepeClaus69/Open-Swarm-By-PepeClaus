@@ -1,0 +1,21 @@
+services:
+  openswarm:
+    build: .
+    image: openswarm-by-pepeclaus:local
+    restart: unless-stopped
+    environment:
+      OPENSWARM_TOKEN: ${OPENSWARM_TOKEN:?Set OPENSWARM_TOKEN in your environment}
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - openswarm-data:/var/lib/openswarm
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  openswarm-data:
