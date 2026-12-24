@@ -93,6 +93,9 @@ class StoreTests(unittest.TestCase):
     def test_attempt_limit_validation(self):
         with self.assertRaises(ValueError):
             self.store.create_task({"x": 1}, max_attempts=0)
+        task = self.store.create_task({"x": 1}, max_attempts=7)
+        self.assertEqual(task["max_attempts"], 7)
+        self.assertEqual(task["attempts"], 0)
 
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
