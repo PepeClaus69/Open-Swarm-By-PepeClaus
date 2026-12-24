@@ -127,6 +127,11 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(peer["node_id"], other["node_id"])
         self.assertEqual(peer["fingerprint"], other["fingerprint"])
 
+    def test_peer_request_nonce_cannot_be_reused(self):
+        self.assertTrue(self.store.accept_peer_nonce("node-a", "nonce-1", 1000.0))
+        self.assertFalse(self.store.accept_peer_nonce("node-a", "nonce-1", 1001.0))
+        self.assertTrue(self.store.accept_peer_nonce("node-b", "nonce-1", 1001.0))
+
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
