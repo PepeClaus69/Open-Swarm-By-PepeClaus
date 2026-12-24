@@ -56,6 +56,12 @@ class NodeClient:
             {"worker_id": worker_id, "lease_seconds": lease_seconds},
         )
 
+    def renew(self, task_id: str, worker_id: str, lease_seconds: int = 60):
+        return self.request(
+            "POST", f"/v1/tasks/{task_id}/renew",
+            {"worker_id": worker_id, "lease_seconds": lease_seconds},
+        )
+
     def finish(self, task_id: str, worker_id: str, *, result=None, error=None):
         body = {"worker_id": worker_id}
         if error is not None:
