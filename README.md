@@ -142,7 +142,7 @@ The published port is bound to host loopback by default. For remote access, use 
 
 ## Architecture and replication model
 
-Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node, and automatic origin-result return, global scheduling, signed node identities, and exactly-once execution are not implemented yet. Design adapters to be idempotent because expired leases can lead to re-execution.
+Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node, and automatic origin-result return, global scheduling, signed node identities, and exactly-once execution are not implemented yet. Design adapters to be idempotent because expired leases can lead to re-execution. A task defaults to three total claims; submitters may set `max_attempts` from 1 to 20. If a worker lease expires, another worker may reclaim the task until the attempt limit is reached. Once exhausted, the task is marked `failed` with an explicit lease-exhaustion error. A worker whose lease has expired cannot renew or finish the task, even if no replacement worker has claimed it yet. Explicit adapter-reported failures remain terminal in this version; automatic delayed retries and a separate dead-letter queue are not implemented.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust model, guarantees, current limitations, and protocol roadmap.
 
@@ -160,6 +160,8 @@ No network access or external services are needed for the test suite.
 - [x] SQLite-backed task persistence
 - [x] Task submission and listing
 - [x] Atomic task claiming with leases
+- [x] Lease renewal and stale-worker completion rejection
+- [x] Bounded crash recovery (configurable 1–20 attempts; exhausted tasks fail)
 - [x] Task completion and failure reporting
 - [x] Explicit trusted-peer registry
 - [x] Forwarding tasks to a registered peer
@@ -167,7 +169,7 @@ No network access or external services are needed for the test suite.
 - [x] Standard-library test suite and CI
 - [ ] Worker runtime and pluggable execution adapters
 - [ ] Signed node identity and message authentication
-- [ ] Retry policy, dead-letter queue, and lease recovery
+- [ ] Delayed exponential retry scheduling and operator-managed dead-letter inspection
 - [ ] Protocol version negotiation and compatibility tests
 - [ ] Encrypted peer transport and deployment hardening
 
