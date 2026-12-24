@@ -55,6 +55,12 @@ class Store:
                     public_key TEXT,
                     fingerprint TEXT
                 );
+                CREATE TABLE IF NOT EXISTS peer_nonces (
+                    node_id TEXT NOT NULL,
+                    nonce TEXT NOT NULL,
+                    seen_at REAL NOT NULL,
+                    PRIMARY KEY(node_id, nonce)
+                );
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
             if "attempts" not in columns:
@@ -104,6 +110,36 @@ class Store:
             "fingerprint": fingerprint(public),
             "key_type": "Ed25519",
         }
+
+    def private_key_bytes(self) -> bytes:
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT value FROM metadata WHERE key='ed25519_private_key'"
+            ).fetchone()
+        return decode_key(row["value"])
+
+    def trusted_peer(self, node_id: str) -> dict[str, str] | None:
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT node_id,public_key,fingerprint FROM peers WHERE node_id=?",
+                (node_id,),
+            ).fetchone()
+        return dict(row) if row and row["public_key"] else None
+
+    def accept_peer_nonce(self, node_id: str, nonce: str, seen_at: float) -> bool:
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM peer_nonces WHERE seen_at < ?", (seen_at - 600,))
+            try:
+                db.execute(
+                    "INSERT INTO peer_nonces(node_id,nonce,seen_at) VALUES(?,?,?)",
+                    (node_id, nonce, seen_at),
+                )
+            except sqlite3.IntegrityError:
+                db.rollback()
+                return False
+            db.commit()
+        return True
 
     @staticmethod
     def _task(row: sqlite3.Row) -> dict[str, Any]:
