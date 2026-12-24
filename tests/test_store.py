@@ -66,6 +66,34 @@ class StoreTests(unittest.TestCase):
             db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
         self.assertIsNone(self.store.renew_task(task["id"], "worker-a", 30))
 
+
+    def test_expired_worker_cannot_finish_after_lease_lapses(self):
+        task = self.store.create_task({"description": "stale worker"})
+        self.store.claim_task("worker-a", 5)
+        with self.store._connect() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        self.assertIsNone(self.store.finish_task(task["id"], "worker-a", result={"late": True}))
+
+    def test_expired_leases_are_retried_then_exhausted(self):
+        task = self.store.create_task({"description": "crash recovery"}, max_attempts=2)
+        first = self.store.claim_task("worker-a", 5)
+        self.assertEqual(first["attempts"], 1)
+        with self.store._connect() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        second = self.store.claim_task("worker-b", 5)
+        self.assertEqual(second["attempts"], 2)
+        with self.store._connect() as db:
+            db.execute("UPDATE tasks SET lease_until=0 WHERE id=?", (task["id"],))
+        self.assertIsNone(self.store.claim_task("worker-c", 5))
+        dead = self.store.get_task(task["id"])
+        self.assertEqual(dead["status"], "failed")
+        self.assertEqual(dead["attempts"], 2)
+        self.assertIn("maximum attempts exhausted", dead["error"])
+
+    def test_attempt_limit_validation(self):
+        with self.assertRaises(ValueError):
+            self.store.create_task({"x": 1}, max_attempts=0)
+
     def test_peer_upsert(self):
         self.store.add_peer("http://127.0.0.1:8766/", "peer")
         self.store.add_peer("http://127.0.0.1:8766", "renamed")
