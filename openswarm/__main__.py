@@ -45,6 +45,7 @@ def main(argv=None) -> int:
     submit.add_argument("--url", default="http://127.0.0.1:8765")
     submit.add_argument("--token")
     submit.add_argument("--to-peer", help="registered peer URL to receive this task")
+    submit.add_argument("--identity-dir", default="./.openswarm", help="local node data directory used to sign federation requests")
 
     claim = sub.add_parser("claim", help="claim the next available task as a worker")
     claim.add_argument("--worker-id", required=True)
@@ -64,7 +65,8 @@ def main(argv=None) -> int:
     peer.add_argument("peer_url")
     peer.add_argument("--name")
     peer.add_argument("--url", default="http://127.0.0.1:8765")
-    peer.add_argument("--token")
+    peer.add_argument("--token", help="token for the local node")
+    peer.add_argument("--peer-token", help="token for the remote node identity lookup")
     peer.add_argument("--expected-fingerprint", help="expected SHA-256 fingerprint of the remote Ed25519 key")
 
     args = parser.parse_args(argv)
@@ -89,15 +91,23 @@ def main(argv=None) -> int:
         elif args.command == "peers":
             print(json.dumps(client.peers(), indent=2))
         elif args.command == "submit":
-            source_node = client.identity()["node_id"]
-            target = client
+            local_store = Store(Path(args.identity_dir) / "openswarm.sqlite3")
+            source_node = local_store.node_id()
             if args.to_peer:
                 registered = {peer["url"].rstrip("/") for peer in client.peers()["peers"]}
                 peer_url = args.to_peer.rstrip("/")
                 if peer_url not in registered:
                     raise NodeError("target is not in this node's trusted peer list; register it with peer-add first")
-                target = NodeClient(peer_url, args.token or os.environ.get("OPENSWARM_TOKEN"))
-            task = target.submit({"description": args.description, "source_node": source_node})
+                target = NodeClient(
+                    peer_url,
+                    node_id=source_node,
+                    signing_key=local_store.private_key_bytes(),
+                )
+                task = target.submit_federated({"description": args.description})
+            else:
+                task = client.submit({
+                    "description": args.description, "source_node": source_node,
+                })
             print(json.dumps(task, indent=2))
         elif args.command == "claim":
             print(json.dumps(client.claim(args.worker_id, args.lease_seconds), indent=2))
@@ -110,7 +120,7 @@ def main(argv=None) -> int:
                 indent=2,
             ))
         elif args.command == "peer-add":
-            remote = NodeClient(args.peer_url, args.token or os.environ.get("OPENSWARM_TOKEN"))
+            remote = NodeClient(args.peer_url, args.peer_token or args.token or os.environ.get("OPENSWARM_TOKEN"))
             remote_identity = remote.identity()
             if args.expected_fingerprint and remote_identity["fingerprint"].lower() != args.expected_fingerprint.replace(":", "").lower():
                 raise NodeError("remote node fingerprint does not match --expected-fingerprint")
