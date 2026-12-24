@@ -86,8 +86,8 @@ class Store:
         now, task_id = time.time(), str(uuid.uuid4())
         with closing(self._connect()) as db:
             db.execute(
-                """INSERT INTO tasks(id,payload,status,created_at,updated_at)
-                   VALUES(?,?,'queued',?,?)""",
+                """INSERT INTO tasks(id,payload,status,created_at,updated_at,max_attempts,available_at)
+                   VALUES(?,?,'queued',?,?,?,?)""",
                 (task_id, json.dumps(payload), now, now),
             )
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
