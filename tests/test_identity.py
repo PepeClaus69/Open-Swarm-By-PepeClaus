@@ -21,6 +21,10 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(len(fingerprint(public)), 64)
         self.assertEqual(fingerprint(public), fingerprint(public))
 
+    def test_malformed_base64url_key_is_rejected(self):
+        with self.assertRaises(ValueError):
+            decode_key("%%%not-a-key%%%")
+
     def test_invalid_public_key_length_is_rejected(self):
         with self.assertRaises(ValueError):
             fingerprint(b"short")
