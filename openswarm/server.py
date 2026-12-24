@@ -82,7 +82,8 @@ def make_handler(store: Store, token: str | None = None):
             raw = self.rfile.read(length)
             if not raw:
                 return {}
-            self._raw_body = raw\n            value = json.loads(raw.decode("utf-8"))
+            self._raw_body = raw
+            value = json.loads(raw.decode("utf-8"))
             if not isinstance(value, dict):
                 raise ValueError("JSON body must be an object")
             return value
@@ -116,7 +117,8 @@ def make_handler(store: Store, token: str | None = None):
             return self._send(404, {"error": "not found"})
 
         def do_POST(self):
-            if not self._authorized():
+            is_federation = self.path == "/v1/federation/tasks"
+            if not is_federation and not self._authorized():
                 return self._send(401, {"error": "unauthorized"})
             try:
                 data = self._body()
