@@ -49,6 +49,9 @@ def main(argv=None) -> int:
     submit.add_argument("--identity-dir", default="./.openswarm", help="local node data directory used to sign federation requests")
     submit.add_argument("--idempotency-key", help="stable key to reuse when retrying a peer submission")
 
+    origins = sub.add_parser("origins", help="list federated task deliveries on the originating node")
+    origins.add_argument("--data-dir", default="./.openswarm")
+
     origin_status = sub.add_parser("origin-status", help="inspect a federated task result on the originating node")
     origin_status.add_argument("origin_task_id")
     origin_status.add_argument("--data-dir", default="./.openswarm")
@@ -87,6 +90,10 @@ def main(argv=None) -> int:
             if not 1 <= args.port <= 65535:
                 parser.error("--port must be between 1 and 65535")
             serve(args.data_dir, args.host, args.port)
+            return 0
+        if args.command == "origins":
+            store = Store(Path(args.data_dir) / "openswarm.sqlite3")
+            print(json.dumps({"origins": store.list_origins()}, indent=2))
             return 0
         if args.command == "origin-status":
             store = Store(Path(args.data_dir) / "openswarm.sqlite3")
