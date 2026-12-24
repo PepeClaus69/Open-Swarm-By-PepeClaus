@@ -111,6 +111,19 @@ class ApiTests(unittest.TestCase):
             peer_thread.join(timeout=2)
             peer_tmp.cleanup()
 
+
+    def test_task_retry_limit_is_configurable_and_validated(self):
+        status, task = self.request(
+            "POST", "/v1/tasks",
+            {"payload": {"description": "bounded"}, "max_attempts": 4},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(task["max_attempts"], 4)
+        self.assertEqual(task["attempts"], 0)
+        with self.assertRaises(HTTPError) as invalid:
+            self.request("POST", "/v1/tasks", {"payload": {}, "max_attempts": 21})
+        self.assertEqual(invalid.exception.code, 400)
+
     def test_invalid_payload_is_rejected(self):
         with self.assertRaises(HTTPError) as raised:
             self.request("POST", "/v1/tasks", {"payload": "not-an-object"})
