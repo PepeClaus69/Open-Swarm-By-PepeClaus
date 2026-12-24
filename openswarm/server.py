@@ -135,12 +135,18 @@ def make_handler(store: Store, token: str | None = None):
                 max_attempts = data.get("max_attempts", 3)
                 if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 20:
                     return self._send(400, {"error": "max_attempts must be between 1 and 20"})
+                idempotency_key = data.get("idempotency_key")
+                if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 128:
+                    return self._send(400, {"error": "idempotency_key must be a non-empty string (max 128)"})
                 payload["source_node"] = authenticated_node
                 try:
-                    task = store.create_task(payload, max_attempts=max_attempts)
+                    task = store.create_task(
+                        payload, max_attempts=max_attempts,
+                        origin_node=authenticated_node, idempotency_key=idempotency_key,
+                    )
                 except (TypeError, ValueError) as exc:
                     return self._send(400, {"error": str(exc)})
-                return self._send(201, task)
+                return self._send(202, task)
             if self.path == "/v1/tasks":
                 payload = data.get("payload")
                 if not isinstance(payload, dict):
