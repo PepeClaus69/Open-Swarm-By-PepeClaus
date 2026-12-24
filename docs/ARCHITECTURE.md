@@ -10,7 +10,9 @@ OPEN-SWARM is a federated, operator-controlled task network. Each node owns its 
 - **Persistence:** SQLite in WAL mode with per-operation connections and transactional task claiming.
 - **Task lifecycle:** queued -> running -> completed or failed. A running task has a worker owner and lease expiry.
 - **Concurrency:** task claims use `BEGIN IMMEDIATE` so competing workers cannot claim the same queued row concurrently.
-- **Lease recovery:** an expired running task can be reclaimed. A live owner can extend its lease through the authenticated renewal endpoint.
+- **Lease recovery:** an expired running task can be reclaimed up to a configurable attempt limit (default three, allowed range 1–20). Each successful claim increments the durable attempt counter. Exhausted tasks transition to `failed` with an explicit lease-exhaustion error.
+- **Lease fencing:** renewals and completion both require the current worker to own a still-live lease. A worker cannot publish a late result after expiry, even if another worker has not claimed the task yet.
+- **Schema migration:** older SQLite databases receive the attempt and availability columns in place when opened.
 - **Worker execution:** a local, operator-supplied adapter receives a JSON payload. Payloads are never evaluated as Python or shell commands by the core.
 - **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
 - **Transport access control:** optional bearer-token authentication. Non-loopback server binds are refused unless `OPENSWARM_TOKEN` is set.
@@ -23,7 +25,7 @@ A worker adapter is trusted local code. Treat task payloads as untrusted data. A
 
 ## Replication semantics and limitations
 
-This release is federated task forwarding, not consensus replication. Each node has its own authoritative task database. Forwarding a task to a peer creates work on that peer; it does not create a globally replicated database or guarantee exactly-once execution. Worker leases provide at-least-once recovery behavior: a task may be executed again after a lease expires or a worker loses connectivity. Adapters should therefore be idempotent.
+This release is federated task forwarding, not consensus replication. Each node has its own authoritative task database. Forwarding a task to a peer creates work on that peer; it does not create a globally replicated database or guarantee exactly-once execution. Worker leases provide bounded at-least-once recovery behavior: a task may be executed again after a lease expires or a worker loses connectivity, up to its configured maximum number of claims. Once that limit is reached the task is marked failed. Explicit adapter-reported failures are terminal in this version; delayed exponential retries and a separate dead-letter queue are not yet implemented. Adapters should therefore be idempotent.
 
 There is no automatic peer discovery, global scheduler, consensus algorithm, distributed transaction, signed message identity, or automatic result replication to an origin node yet. Those features require explicit protocol design and failure testing before being represented as production capabilities.
 
