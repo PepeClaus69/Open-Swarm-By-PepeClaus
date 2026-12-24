@@ -15,8 +15,8 @@ from openswarm.store import Store
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        store = Store(Path(self.tmp.name) / "node.sqlite3")
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(store, "test-secret"))
+        self.store = Store(Path(self.tmp.name) / "node.sqlite3")
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.store, "test-secret"))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
@@ -95,6 +95,46 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         self.assertEqual(result["peer"]["fingerprint"], remote["fingerprint"])
+
+    def test_signed_federation_accepts_only_a_pinned_node_key(self):
+        remote_store = Store(Path(self.tmp.name) / "remote.sqlite3")
+        remote_identity = remote_store.node_identity()
+        self.store.add_peer(
+            "https://remote.example", "remote",
+            remote_identity["node_id"], remote_identity["public_key"],
+        )
+        signed_client = NodeClient(
+            self.base,
+            node_id=remote_identity["node_id"],
+            signing_key=remote_store.private_key_bytes(),
+        )
+        task = signed_client.submit_federated({"description": "signed remote work"})
+        self.assertEqual(task["status"], "queued")
+        self.assertEqual(task["payload"]["source_node"], remote_identity["node_id"])
+
+    def test_signed_federation_rejects_unknown_or_wrong_signing_key(self):
+        remote_store = Store(Path(self.tmp.name) / "remote.sqlite3")
+        remote_identity = remote_store.node_identity()
+        unknown = NodeClient(
+            self.base,
+            node_id=remote_identity["node_id"],
+            signing_key=remote_store.private_key_bytes(),
+        )
+        with self.assertRaises(Exception):
+            unknown.submit_federated({"description": "untrusted"})
+
+        self.store.add_peer(
+            "https://remote.example", "remote",
+            remote_identity["node_id"], remote_identity["public_key"],
+        )
+        impostor = Store(Path(self.tmp.name) / "impostor.sqlite3")
+        forged = NodeClient(
+            self.base,
+            node_id=remote_identity["node_id"],
+            signing_key=impostor.private_key_bytes(),
+        )
+        with self.assertRaises(Exception):
+            forged.submit_federated({"description": "forged"})
 
     def test_peer_registration(self):
         status, result = self.request(
