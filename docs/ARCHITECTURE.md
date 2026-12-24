@@ -14,7 +14,8 @@ OPEN-SWARM is a federated, operator-controlled task network. Each node owns its 
 - **Lease fencing:** renewals and completion both require the current worker to own a still-live lease. A worker cannot publish a late result after expiry, even if another worker has not claimed the task yet.
 - **Schema migration:** older SQLite databases receive the attempt and availability columns in place when opened.
 - **Worker execution:** a local, operator-supplied adapter receives a JSON payload. Payloads are never evaluated as Python or shell commands by the core.
-- **Peer identity pinning:** peer registration can store the remote node UUID, Ed25519 public key, and SHA-256 fingerprint. The CLI supports an expected fingerprint check; without it, registration is trust-on-first-use and must be verified out of band.\n- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
+- **Peer identity pinning:** peer registration can store the remote node UUID, Ed25519 public key, and SHA-256 fingerprint. The CLI supports an expected fingerprint check; without it, registration is trust-on-first-use and must be verified out of band.
+- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
 - **Transport access control:** optional bearer-token authentication. Non-loopback server binds are refused unless `OPENSWARM_TOKEN` is set.
 
 ## Trust and security boundaries
@@ -35,7 +36,7 @@ Run one node per independently operated machine or container. Persist each node'
 
 ## Next protocol milestones
 
-1. Per-node public-key identities and signed peer messages.
+1. Signed authentication for peer-management and all inter-node control routes; key rotation and revocation.
 2. Durable outbound delivery records, acknowledgements, and idempotency keys.
 3. Origin-correlated result return and retry/dead-letter policy.
 4. Version negotiation and capability advertisement.
