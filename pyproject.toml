@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 authors = [{ name = "PepeClaus community" }]
-dependencies = []
+dependencies = ["cryptography>=42.0"]
 
 [project.scripts]
 openswarm = "openswarm.__main__:main"
