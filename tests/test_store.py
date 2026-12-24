@@ -109,11 +109,16 @@ class StoreTests(unittest.TestCase):
             names = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
         self.assertTrue({"attempts", "max_attempts", "available_at"}.issubset(names))
         self.assertTrue(upgraded.node_id())
+        peer_names = {row[1] for row in sqlite3.connect(legacy_path).execute("PRAGMA table_info(peers)")}
+        self.assertTrue({"node_id", "public_key", "fingerprint"}.issubset(peer_names))
+        self.assertEqual(upgraded.node_identity()["key_type"], "Ed25519")
     def test_node_ed25519_identity_is_stable_and_unique_per_store(self):
         first = self.store.node_identity()
         second = self.store.node_identity()
         other = Store(Path(self.tmp.name) / "other.sqlite3").node_identity()
+        reopened = Store(self.store.path).node_identity()
         self.assertEqual(first, second)
+        self.assertEqual(first, reopened)
         self.assertEqual(first["key_type"], "Ed25519")
         self.assertEqual(len(first["fingerprint"]), 64)
         self.assertNotEqual(first["public_key"], other["public_key"])
