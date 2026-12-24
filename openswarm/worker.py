@@ -51,16 +51,45 @@ class Worker:
         if not isinstance(task_id, str) or not task_id:
             raise ValueError("node returned a claimed task without a valid id")
 
+        stop_heartbeat = threading.Event()
+        lease_lost = threading.Event()
+
+        def keep_lease_alive() -> None:
+            interval = max(1.0, self.lease_seconds / 3)
+            while not stop_heartbeat.wait(interval):
+                try:
+                    renewed = self.client.renew(task_id, self.worker_id, self.lease_seconds)
+                    if not isinstance(renewed, dict) or renewed.get("id") != task_id:
+                        lease_lost.set()
+                        return
+                except Exception:
+                    # Do not allow a worker to assume it still owns a task after
+                    # losing contact with its coordinator.
+                    lease_lost.set()
+                    return
+
+        heartbeat = threading.Thread(
+            target=keep_lease_alive,
+            name=f"openswarm-lease-{self.worker_id}",
+            daemon=True,
+        )
+        heartbeat.start()
         try:
-            result = self.adapter(task["payload"])
-        except Exception as exc:
-            self.client.finish(
-                task_id,
-                self.worker_id,
-                error=f"{type(exc).__name__}: {exc}"[:2000],
-            )
-        else:
-            self.client.finish(task_id, self.worker_id, result=result)
+            try:
+                result = self.adapter(task["payload"])
+            except Exception as exc:
+                if not lease_lost.is_set():
+                    self.client.finish(
+                        task_id,
+                        self.worker_id,
+                        error=f"{type(exc).__name__}: {exc}"[:2000],
+                    )
+            else:
+                if not lease_lost.is_set():
+                    self.client.finish(task_id, self.worker_id, result=result)
+        finally:
+            stop_heartbeat.set()
+            heartbeat.join(timeout=2)
         return True
 
     def run_forever(
