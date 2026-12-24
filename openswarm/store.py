@@ -50,6 +50,13 @@ class Store:
                     added_at REAL NOT NULL
                 );
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
+            if "attempts" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+            if "max_attempts" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3")
+            if "available_at" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN available_at REAL NOT NULL DEFAULT 0")
             row = db.execute("SELECT value FROM metadata WHERE key='node_id'").fetchone()
             if row is None:
                 db.execute(
@@ -71,7 +78,11 @@ class Store:
             item["result"] = json.loads(item["result"])
         return item
 
-    def create_task(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def create_task(self, payload: dict[str, Any], max_attempts: int = 3) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be a dictionary")
+        if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 20:
+            raise ValueError("max_attempts must be between 1 and 20")
         now, task_id = time.time(), str(uuid.uuid4())
         with closing(self._connect()) as db:
             db.execute(
@@ -95,21 +106,32 @@ class Store:
         return [self._task(row) for row in rows]
 
     def claim_task(self, worker_id: str, lease_seconds: int = 60) -> dict[str, Any] | None:
+        if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 128:
+            raise ValueError("worker_id must be a non-empty string (max 128)")
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 5 and 3600")
         now = time.time()
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """UPDATE tasks SET status='failed', error='lease expired; maximum attempts exhausted',
+                   lease_until=NULL, updated_at=?
+                   WHERE status='running' AND lease_until < ? AND attempts >= max_attempts""",
+                (now, now),
+            )
             row = db.execute(
                 """SELECT * FROM tasks
-                   WHERE status='queued' OR (status='running' AND lease_until < ?)
+                   WHERE (status='queued' AND available_at <= ?)
+                      OR (status='running' AND lease_until < ? AND attempts < max_attempts)
                    ORDER BY created_at ASC LIMIT 1""",
-                (now,),
+                (now, now),
             ).fetchone()
             if row is None:
                 db.commit()
                 return None
             db.execute(
-                """UPDATE tasks SET status='running', claimed_by=?, lease_until=?, updated_at=?
-                   WHERE id=?""",
+                """UPDATE tasks SET status='running', claimed_by=?, lease_until=?,
+                   updated_at=?, attempts=attempts+1 WHERE id=?""",
                 (worker_id, now + lease_seconds, now, row["id"]),
             )
             updated = db.execute("SELECT * FROM tasks WHERE id=?", (row["id"],)).fetchone()
@@ -146,7 +168,8 @@ class Store:
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-            if row is None or row["status"] != "running" or row["claimed_by"] != worker_id:
+            if (row is None or row["status"] != "running" or row["claimed_by"] != worker_id
+                    or row["lease_until"] is None or row["lease_until"] < now):
                 db.rollback()
                 return None
             db.execute(
