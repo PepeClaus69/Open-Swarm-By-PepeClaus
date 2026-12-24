@@ -75,5 +75,13 @@ class NodeClient:
     def peers(self):
         return self.request("GET", "/v1/peers")
 
-    def add_peer(self, url: str, name: str | None = None):
-        return self.request("POST", "/v1/peers", {"url": url, "name": name or url})
+    def add_peer(
+        self, url: str, name: str | None = None, *, node_id: str | None = None,
+        public_key: str | None = None,
+    ):
+        body = {"url": url, "name": name or url}
+        if node_id is not None:
+            body["node_id"] = node_id
+        if public_key is not None:
+            body["public_key"] = public_key
+        return self.request("POST", "/v1/peers", body)
