@@ -133,6 +133,18 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(peer["node_id"], other["node_id"])
         self.assertEqual(peer["fingerprint"], other["fingerprint"])
 
+    def test_peer_urls_must_be_origin_urls_without_credentials(self):
+        for url in (
+            "ftp://peer.example",
+            "http://user:secret@peer.example",
+            "http://peer.example/admin",
+            "http://peer.example/?token=secret",
+            "http://peer.example/#fragment",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    self.store.add_peer(url, "invalid")
+
     def test_peer_request_nonce_cannot_be_reused(self):
         self.assertTrue(self.store.accept_peer_nonce("node-a", "nonce-1", 1000.0))
         self.assertFalse(self.store.accept_peer_nonce("node-a", "nonce-1", 1001.0))
