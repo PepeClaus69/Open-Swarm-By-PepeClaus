@@ -15,7 +15,7 @@ OPEN-SWARM is a federated, operator-controlled task network. Each node owns its 
 - **Schema migration:** older SQLite databases receive the attempt and availability columns in place when opened.
 - **Worker execution:** a local, operator-supplied adapter receives a JSON payload. Payloads are never evaluated as Python or shell commands by the core.
 - **Peer identity pinning:** peer registration can store the remote node UUID, Ed25519 public key, and SHA-256 fingerprint. The CLI supports an expected fingerprint check; without it, registration is trust-on-first-use and must be verified out of band.
-- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
+- **Signed federation:** `/v1/federation/tasks` accepts requests only from explicitly pinned Ed25519 peers. Signatures bind method, path, timestamp, nonce, and raw-body digest. Five-minute timestamp tolerance and durable per-peer nonce storage prevent stale/replayed requests.\n- **Idempotent acceptance:** each federated task carries a caller-stable idempotency key unique per origin node. Duplicate submissions return the original task instead of enqueuing a second copy.\n- **Federation:** operators explicitly register peer URLs. A coordinator can submit work to a registered peer using the CLI's peer-target option.
 - **Transport access control:** optional bearer-token authentication. Non-loopback server binds are refused unless `OPENSWARM_TOKEN` is set.
 
 ## Trust and security boundaries
@@ -28,7 +28,7 @@ A worker adapter is trusted local code. Treat task payloads as untrusted data. A
 
 This release is federated task forwarding, not consensus replication. Each node has its own authoritative task database. Forwarding a task to a peer creates work on that peer; it does not create a globally replicated database or guarantee exactly-once execution. Worker leases provide bounded at-least-once recovery behavior: a task may be executed again after a lease expires or a worker loses connectivity, up to its configured maximum number of claims. Once that limit is reached the task is marked failed. Explicit adapter-reported failures are terminal in this version; delayed exponential retries and a separate dead-letter queue are not yet implemented. Adapters should therefore be idempotent.
 
-There is no automatic peer discovery, global scheduler, consensus algorithm, distributed transaction, signed authentication on every API route, key rotation/revocation, or automatic result replication to an origin node yet. Those features require explicit protocol design and failure testing before being represented as production capabilities.
+There is no automatic peer discovery, global scheduler, consensus algorithm, distributed transaction, signed authentication on every API route, key rotation/revocation, durable sender-side outbox, or automatic result replication to an origin node yet. Those features require explicit protocol design and failure testing before being represented as production capabilities.
 
 ## Operational deployment
 
