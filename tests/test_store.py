@@ -1,0 +1,44 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from openswarm.store import Store
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "node.sqlite3")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_node_identity_is_stable(self):
+        self.assertEqual(self.store.node_id(), self.store.node_id())
+
+    def test_task_lifecycle_and_worker_ownership(self):
+        task = self.store.create_task({"description": "hello"})
+        claimed = self.store.claim_task("worker-a", 30)
+        self.assertEqual(claimed["id"], task["id"])
+        self.assertIsNone(self.store.finish_task(task["id"], "worker-b", result={"ok": True}))
+        finished = self.store.finish_task(task["id"], "worker-a", result={"ok": True})
+        self.assertEqual(finished["status"], "completed")
+        self.assertEqual(finished["result"], {"ok": True})
+
+    def test_failure_state(self):
+        task = self.store.create_task({"description": "fail"})
+        self.store.claim_task("worker-a")
+        finished = self.store.finish_task(task["id"], "worker-a", error="expected failure")
+        self.assertEqual(finished["status"], "failed")
+        self.assertEqual(finished["error"], "expected failure")
+
+    def test_peer_upsert(self):
+        self.store.add_peer("http://127.0.0.1:8766/", "peer")
+        self.store.add_peer("http://127.0.0.1:8766", "renamed")
+        peers = self.store.list_peers()
+        self.assertEqual(len(peers), 1)
+        self.assertEqual(peers[0]["name"], "renamed")
+
+
+if __name__ == "__main__":
+    unittest.main()
