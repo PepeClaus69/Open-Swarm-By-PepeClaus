@@ -129,6 +129,23 @@ OPENSWARM_TOKEN="replace-with-a-long-random-secret" python -m openswarm serve --
 
 Then pass the same token to CLI commands using `--token`. When forwarding between protected nodes, configure the same shared `OPENSWARM_TOKEN` on both nodes.
 
+## Deployment
+
+A minimal Docker deployment is included. Copy `.env.example` to `.env`, replace the token with a strong random secret, then run:
+
+```bash
+docker compose up --build -d
+docker compose logs -f
+```
+
+The published port is bound to host loopback by default. For remote access, use a private network or a TLS reverse proxy and configure firewall restrictions. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for multi-node setup, backups, and operational guidance.
+
+## Architecture and replication model
+
+Each node owns its own SQLite database and explicitly configured peer list. Operators can forward tasks to trusted peers and run workers independently. This is a federated task network, not consensus-based database replication: forwarded tasks are owned by the receiving node, and automatic origin-result return, global scheduling, signed node identities, and exactly-once execution are not implemented yet. Design adapters to be idempotent because expired leases can lead to re-execution.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the trust model, guarantees, current limitations, and protocol roadmap.
+
 ## Development and tests
 
 ```bash
