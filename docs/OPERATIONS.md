@@ -53,7 +53,7 @@ python -m openswarm peer-add http://127.0.0.1:8765 --name node-a --expected-fing
 python -m openswarm submit "work for node b" --to-peer http://127.0.0.1:8766 --identity-dir ./.node-a
 ```
 
-The receiving node owns the forwarded task. Federation submissions are signed by the sending node's local Ed25519 key and accepted only if that key is pinned by the receiver. The current protocol does not yet automatically return a result to the originating node. The `submit --to-peer` command reads the sender identity from `--identity-dir` (default `./.openswarm`); this must be the same data directory used by the sender node.
+The receiving node owns the forwarded task. Federation submissions are signed by the sending node's local Ed25519 key and accepted only if that key is pinned by the receiver. Each request includes an idempotency key; reuse the same `--idempotency-key` value when retrying a submission whose response was lost. The current protocol does not yet automatically return a result to the originating node. The `submit --to-peer` command reads the sender identity from `--identity-dir` (default `./.openswarm`); this must be the same data directory used by the sender node.
 
 ## Backups and recovery
 
