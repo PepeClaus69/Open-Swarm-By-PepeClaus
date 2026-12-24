@@ -89,9 +89,10 @@ class NodeClient:
 
     def submit_federated(
         self, payload: dict, max_attempts: int = 3, *,
-        idempotency_key: str | None = None,
+        idempotency_key: str | None = None, origin_task_id: str | None = None,
     ):
         key = idempotency_key or str(uuid.uuid4())
+        origin_id = origin_task_id or str(uuid.uuid4())
         return self.request(
             "POST",
             "/v1/federation/tasks",
@@ -99,8 +100,14 @@ class NodeClient:
                 "payload": payload,
                 "max_attempts": max_attempts,
                 "idempotency_key": key,
+                "origin_task_id": origin_id,
             },
             signed=True,
+        )
+
+    def submit_result(self, payload: dict):
+        return self.request(
+            "POST", "/v1/federation/results", payload, signed=True,
         )
 
     def tasks(self):
