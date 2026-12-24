@@ -44,8 +44,10 @@ class NodeClient:
     def identity(self):
         return self.request("GET", "/v1/node")
 
-    def submit(self, payload: dict):
-        return self.request("POST", "/v1/tasks", {"payload": payload})
+    def submit(self, payload: dict, max_attempts: int = 3):
+        return self.request("POST", "/v1/tasks", {
+            "payload": payload, "max_attempts": max_attempts,
+        })
 
     def tasks(self):
         return self.request("GET", "/v1/tasks")
