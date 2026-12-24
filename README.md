@@ -68,7 +68,7 @@ python -m openswarm submit "Run the second-node demo" --to-peer http://127.0.0.1
 ## Security
 
 - The server binds to loopback by default in the CLI example.
-- Set `OPENSWARM_TOKEN` to require bearer authentication for write operations and peer/task data access.
+- Set `OPENSWARM_TOKEN` to require bearer authentication for write operations and peer/task data access. For the current MVP, nodes that communicate with one another must use the same shared token.
 - Keep peer URLs operator-managed. Do not register unknown peers.
 - Do not expose an unauthenticated node to the public internet.
 - Use a reverse proxy with HTTPS, firewall rules, and a strong token for remote deployments.
@@ -80,7 +80,7 @@ Example protected node:
 OPENSWARM_TOKEN="replace-with-a-long-random-secret" python -m openswarm serve --data-dir ./.openswarm --host 127.0.0.1 --port 8765
 ```
 
-Then pass the same token to CLI commands using `--token`.
+Then pass the same token to CLI commands using `--token`. When forwarding between protected nodes, configure the same shared `OPENSWARM_TOKEN` on both nodes.
 
 ## Development and tests
 
