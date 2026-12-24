@@ -1,6 +1,7 @@
 """Small HTTP API for an OPEN-SWARM node."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -22,10 +23,6 @@ def make_handler(store: Store, token: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "OPEN-SWARM/" + __version__
 
-        def log_message(self, fmt, *args):
-            # Keep logs concise; deployments can wrap this handler for structured logging.
-            super().log_message(fmt, *args)
-
         def _send(self, status: int, value: object) -> None:
             body = _json_bytes(value)
             self.send_response(status)
@@ -39,8 +36,7 @@ def make_handler(store: Store, token: str | None = None):
             if not token:
                 return True
             supplied = self.headers.get("Authorization", "")
-            expected = "Bearer " + token
-            return secrets.compare_digest(supplied, expected)
+            return secrets.compare_digest(supplied, "Bearer " + token)
 
         def _body(self) -> dict:
             try:
@@ -98,8 +94,7 @@ def make_handler(store: Store, token: str | None = None):
                     return self._send(400, {"error": "payload must be a JSON object"})
                 if len(_json_bytes(payload)) > MAX_BODY:
                     return self._send(413, {"error": "payload too large"})
-                task = store.create_task(payload)
-                return self._send(201, task)
+                return self._send(201, store.create_task(payload))
             if self.path == "/v1/tasks/claim":
                 worker_id = data.get("worker_id")
                 lease = data.get("lease_seconds", 60)
@@ -107,15 +102,17 @@ def make_handler(store: Store, token: str | None = None):
                     return self._send(400, {"error": "worker_id must be a non-empty string (max 128)"})
                 if not isinstance(lease, int) or isinstance(lease, bool) or not 5 <= lease <= 3600:
                     return self._send(400, {"error": "lease_seconds must be between 5 and 3600"})
-                task = store.claim_task(worker_id, lease)
-                return self._send(200, {"task": task})
+                return self._send(200, {"task": store.claim_task(worker_id, lease)})
             match = re.fullmatch(r"/v1/tasks/([0-9a-fA-F-]{36})/finish", self.path)
             if match:
                 worker_id = data.get("worker_id")
-                if not isinstance(worker_id, str) or not worker_id:
+                error = data.get("error")
+                if not isinstance(worker_id, str) or not worker_id.strip():
                     return self._send(400, {"error": "worker_id is required"})
+                if error is not None and not isinstance(error, str):
+                    return self._send(400, {"error": "error must be a string"})
                 task = store.finish_task(
-                    match.group(1), worker_id, result=data.get("result"), error=data.get("error")
+                    match.group(1), worker_id, result=data.get("result"), error=error
                 )
                 return self._send(200, task) if task else self._send(409, {"error": "task is not running for this worker"})
             if self.path == "/v1/peers":
@@ -134,6 +131,14 @@ def make_handler(store: Store, token: str | None = None):
 
 def serve(data_dir: str, host: str = "127.0.0.1", port: int = 8765) -> None:
     token = os.environ.get("OPENSWARM_TOKEN") or None
+    local_hosts = {"localhost", "127.0.0.1", "::1"}
+    if host not in local_hosts and token is None:
+        try:
+            is_loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            is_loopback = False
+        if not is_loopback:
+            raise ValueError("refusing non-loopback bind without OPENSWARM_TOKEN")
     store = Store(os.path.join(data_dir, "openswarm.sqlite3"))
     httpd = ThreadingHTTPServer((host, port), make_handler(store, token))
     print(f"OPEN-SWARM node {store.node_id()} listening on http://{host}:{port}")
