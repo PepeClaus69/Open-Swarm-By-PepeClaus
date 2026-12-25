@@ -2,13 +2,13 @@
 
 **Open, operator-controlled infrastructure for coordinating work across independently run nodes and agent runtimes.**
 
-OPEN-SWARM is a Python framework for durable local task queues, worker execution through explicit adapters, and authenticated task federation between nodes. Each operator owns their node, data, identity, workers, and peer trust decisions. The coordination layer does not require a hosted control plane, paid model provider, account subscription, API-token economy, or PepeClaus token.
+OPEN-SWARM is a Python framework for durable local task queues, worker execution through explicit adapters, and authenticated task federation between nodes. Each operator owns their node, data, identity, workers, and peer trust decisions. The coordination layer does not require a hosted control plane, paid model provider, account subscription, usage-credit economy.
 
 > **Release status:** v0.1.0 is published as the initial release. This is an early federated task-coordination system—not a production-scale autonomous swarm, consensus network, or security-audited platform.
 
 ## Project goals
 
-1. **Open participation:** inspect, run, fork, extend, and contribute without buying a token or subscribing to an AI provider.
+1. **Open participation:** inspect, run, fork, extend, and contribute without making a purchase or subscribing to an AI provider.
 2. **Operator sovereignty:** each node controls its own SQLite state, cryptographic node identity, worker processes, and explicit peer list.
 3. **Interoperability:** expose a small versioned HTTP protocol for ordinary programs and agent runtimes.
 4. **Verifiable coordination:** use Ed25519 signatures for federated submissions and result callbacks, with peer pinning, destination binding, timestamps, nonce replay protection, and idempotency.
@@ -196,9 +196,8 @@ Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.
 ## Project links
 
 - Project roadmap: https://github.com/PepeClaus69/Pepe-Claus
-- Community-built Telegram channel: https://t.me/OfficialPepeClause
 
-The software is open source. No token purchase or holding requirement exists for use, inspection, or contribution.
+No purchase is required for use, inspection, or contribution.
 
 ## License
 
