@@ -1,0 +1,7 @@
+# OPEN-SWARM project reference
+
+Status: historical source project. README documents v0.1.0 initial release. Scope includes local task queues, explicit worker adapters, pinned-node federation and signed callbacks. Limitations include no automatic peer discovery, global scheduler, consensus, distributed replication, exactly-once execution, or independent security audit.
+
+Identity: PepeClaus was a secondary holiday-alt / holiday-gauntlet campaign identity, now retired as active identity. Primary creator: https://github.com/HuffmanMainNode
+
+No direct successor is designated. GateSmashers (https://github.com/HuffmanMainNode/GateSmashers) is independent, not a claimed code successor. Original source: https://github.com/PepeClaus69/Open-Swarm-By-PepeClaus
