@@ -1,3 +1,7 @@
+> **Historical project notice:** This repository is preserved as part of the original PepeClaus project. PepeClaus is no longer the active creator identity; ongoing work continues under [HuffmanMainNode](https://github.com/HuffmanMainNode). The original 13-entry roadmap was not fully published, and this repository is not evidence that all planned projects were completed. Existing code and releases remain available as historical artifacts. See the [project transition record](https://github.com/PepeClaus69/Pepe-Claus/blob/main/PROJECT-TRANSITION.md).
+
+---
+
 # OPEN-SWARM by PepeClaus
 
 **Open, operator-controlled infrastructure for coordinating work across independently run nodes and agent runtimes.**
